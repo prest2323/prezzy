@@ -29,6 +29,8 @@ internal static class Program
             var frameMs = 1000 / TargetHz;
             using var timer = new System.Windows.Forms.Timer { Interval = frameMs };
 
+            (int x, int y, int w, int h) lastBounds = (0, 0, 0, 0);
+
             void Tick(object? _, EventArgs __)
             {
                 var hwnd = AcWindow.Find();
@@ -37,7 +39,11 @@ internal static class Program
                 if (bounds is null) return;
                 var (x, y, w, h) = bounds.Value;
                 if (w <= 0 || h <= 0) return;
-                overlay.SetBounds(x, y, w, h);
+                if ((x, y, w, h) != lastBounds)
+                {
+                    overlay.SetBounds(x, y, w, h);
+                    lastBounds = (x, y, w, h);
+                }
 
                 Snapshot snap;
                 try

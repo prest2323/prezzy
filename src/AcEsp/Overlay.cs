@@ -21,8 +21,21 @@ public sealed class OverlayForm : Form
         BackColor = ChromaKey;
         TransparencyKey = ChromaKey;
         DoubleBuffered = true;
+        SetStyle(
+            ControlStyles.OptimizedDoubleBuffer |
+            ControlStyles.AllPaintingInWmPaint |
+            ControlStyles.UserPaint,
+            true);
+        UpdateStyles();
         Width = 800;
         Height = 600;
+    }
+
+    protected override void OnPaintBackground(PaintEventArgs e)
+    {
+        // Filled in OnPaint; suppressing here removes the chroma-flash between
+        // background clear and our draws.
+        e.Graphics.Clear(ChromaKey);
     }
 
     protected override CreateParams CreateParams
