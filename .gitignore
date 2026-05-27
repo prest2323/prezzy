@@ -1,8 +1,7 @@
-.venv/
-__pycache__/
-*.pyc
-*.egg-info/
-dist/
-build/
-.pytest_cache/
+bin/
+obj/
+*.user
+.vs/
+.vscode/
+TestResults/
 fixtures/assaultcube/ac_client.exe
