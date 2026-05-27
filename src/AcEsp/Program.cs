@@ -64,12 +64,21 @@ internal static class Program
                 catch { return; /* transient */ }
 
                 var boxes = new List<DrawBox>();
+                int projected = 0;
                 foreach (var enemy in snap.Enemies)
                 {
                     var box = BuildBox(snap, enemy, w, h);
-                    if (box is not null) boxes.Add(box.Value);
+                    if (box is not null) { boxes.Add(box.Value); projected++; }
                 }
                 overlay.SetBoxes(boxes);
+
+                var localName = snap.Local?.Name ?? "?";
+                var localHP = snap.Local?.Health ?? 0;
+                var localState = snap.Local?.State ?? -1;
+                overlay.SetStatus(
+                    $"ac-esp  you={localName}[{localHP}] state={localState}  " +
+                    $"enemies={snap.Enemies.Count} drawn={projected}  {w}x{h}");
+                overlay.Render();
             }
 
             timer.Tick += Tick;
