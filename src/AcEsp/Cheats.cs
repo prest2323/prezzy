@@ -16,10 +16,11 @@ public sealed class CheatState
 
 public static class Cheats
 {
-    private const int FullMag   = 99;
-    private const int FullAmmo  = 999;
-    private const int FullHP    = 100;
-    private const int FullArmor = 100;
+    private const int FullMag    = 99;
+    private const int FullAmmo   = 999;
+    private const int FullHP     = 100;
+    private const int FullArmor  = 100;
+    private const int GunGrenade = 8;   // AC weapon-slot index for grenades
 
     public static void ApplyToLocal(AcProcess proc, Player local, CheatState s)
     {
@@ -29,11 +30,14 @@ public static class Cheats
 
         if (s.InfiniteAmmo)
         {
-            // Fill all 9 mag and reserve-ammo slots so weapon-switch keeps full.
+            // Fill mag/ammo for every weapon EXCEPT grenades — those stay 0
+            // so the player can't accidentally cook one.
             for (int i = 0; i < 9; i++)
             {
-                proc.WriteI32(addr + (int)Offsets.FPSENT_MAG  + i * 4, FullMag);
-                proc.WriteI32(addr + (int)Offsets.FPSENT_AMMO + i * 4, FullAmmo);
+                int mag  = (i == GunGrenade) ? 0 : FullMag;
+                int ammo = (i == GunGrenade) ? 0 : FullAmmo;
+                proc.WriteI32(addr + (int)Offsets.FPSENT_MAG  + i * 4, mag);
+                proc.WriteI32(addr + (int)Offsets.FPSENT_AMMO + i * 4, ammo);
             }
         }
 
