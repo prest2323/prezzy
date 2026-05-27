@@ -37,13 +37,17 @@ public static class Offsets
     public const uint VEC_COUNT    = 0x08;
 
     // Within playerent (LockdownEdition). These are absolute offsets from
-    // the start of the playerent object in process memory.
-    public const uint FPSENT_O      = 0x0004; // vec3 origin (feet), after physent vtable
-    public const uint FPSENT_HEAD   = 0x03F8; // vec3 head
-    public const uint FPSENT_STATE  = 0x0076; // uint8 state, in physent at +0x72 logical +vtable
-    public const uint FPSENT_TEAM   = 0x030C; // int32 team
-    public const uint FPSENT_NAME   = 0x0205; // char[260] name (we only read 16)
-    public const uint FPSENT_HEALTH = 0x00EC; // int32 health (playerstate subobject base)
+    // the start of the playerent object in process memory. AC's `o` (origin)
+    // is actually the EYE/HEAD position; feet = o.z - eyeheight.
+    public const uint FPSENT_O           = 0x0004; // vec3 origin (eye/head), after physent vtable
+    public const uint FPSENT_RADIUS      = 0x004C; // float radius (half-width)
+    public const uint FPSENT_EYEHEIGHT   = 0x0050; // float eyeheight (head-to-feet distance)
+    public const uint FPSENT_ABOVEEYE    = 0x0058; // float aboveeye (top-of-head above eye)
+    public const uint FPSENT_HEAD        = 0x03F8; // vec3 head (lazily-computed, may be (-1,-1,-1))
+    public const uint FPSENT_STATE       = 0x0076; // uint8 state, in physent at +0x72 logical +vtable
+    public const uint FPSENT_TEAM        = 0x030C; // int32 team
+    public const uint FPSENT_NAME        = 0x0205; // char[260] name (we only read 16)
+    public const uint FPSENT_HEALTH      = 0x00EC; // int32 health (playerstate subobject base)
 
     // fpsent::state values (AC source: ents.h)
     public const int CS_ALIVE    = 0;

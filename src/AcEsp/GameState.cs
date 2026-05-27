@@ -10,6 +10,9 @@ public sealed record Player(
     string Name,
     Vec3 Origin,
     Vec3 Head,
+    float Radius,
+    float EyeHeight,
+    float AboveEye,
     int Health,
     int Team,
     int State)
@@ -66,11 +69,14 @@ public static class GameStateReader
         var name = proc.ReadCString(addr + (int)Offsets.FPSENT_NAME, 16);
         var o = proc.ReadVec3(addr + (int)Offsets.FPSENT_O);
         var head = proc.ReadVec3(addr + (int)Offsets.FPSENT_HEAD);
+        var radius = proc.ReadF32(addr + (int)Offsets.FPSENT_RADIUS);
+        var eyeheight = proc.ReadF32(addr + (int)Offsets.FPSENT_EYEHEIGHT);
+        var aboveeye = proc.ReadF32(addr + (int)Offsets.FPSENT_ABOVEEYE);
         var health = proc.ReadI32(addr + (int)Offsets.FPSENT_HEALTH);
         var team = proc.ReadI32(addr + (int)Offsets.FPSENT_TEAM);
         // state is a single byte (uchar)
         var stateBytes = proc.ReadBytes(addr + (int)Offsets.FPSENT_STATE, 1);
         var state = stateBytes[0];
-        return new Player(addr, name, o, head, health, team, state);
+        return new Player(addr, name, o, head, radius, eyeheight, aboveeye, health, team, state);
     }
 }
