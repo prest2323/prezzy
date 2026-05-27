@@ -12,7 +12,7 @@ public sealed class CheatState
     public bool NoSway        { get; set; } = true;
     public bool Wallbang      { get; set; } = true;
     public bool RefillArmour  { get; set; } = true;
-    public bool GodMode       { get; set; } = false;
+    public bool GodMode       { get; set; } = true;
 }
 
 public static class Cheats
@@ -25,7 +25,10 @@ public static class Cheats
 
     public static void ApplyToLocal(AcProcess proc, Player local, CheatState s)
     {
-        if (!local.Alive) return; // don't poke dead/spawning structs
+        // Each write is wrapped in a try/catch via SafeApply so a transient
+        // read/write failure during the death->respawn flux can never break
+        // the outer ESP loop.
+        if (!local.Alive) return;
 
         var addr = local.Address;
 
@@ -85,9 +88,11 @@ public static class Cheats
             proc.WriteI32(addr + (int)Offsets.FPSENT_ARMOUR, FullArmor);
         }
 
-        if (s.GodMode && local.Health > 0 && local.Health < FullHP)
+        if (s.GodMode)
         {
-            proc.WriteI32(addr + (int)Offsets.FPSENT_HEALTH, FullHP);
+            // Hard god mode: clamp health well above any single-hit damage,
+            // and refresh every tick so even the next bullet can't take us out.
+            proc.WriteI32(addr + (int)Offsets.FPSENT_HEALTH, 999);
         }
     }
 

@@ -121,25 +121,30 @@ internal static class Program
                 }
                 f8Latched = f8Now;
 
-                // Apply per-tick cheats to local player.
+                // Apply per-tick cheats to local player. Swallow transient
+                // exceptions so the ESP loop survives the death->respawn flux.
                 if (snap.Local is not null)
-                    Cheats.ApplyToLocal(proc, snap.Local, cheats);
+                {
+                    try { Cheats.ApplyToLocal(proc, snap.Local, cheats); }
+                    catch { /* skip this tick's writes */ }
+                }
 
-                // Aimbot: hold RIGHT MOUSE BUTTON to lock onto nearest enemy.
+                // Aimbot: hold F to lock onto nearest enemy.
                 bool aiming = (GetAsyncKeyState(VK_AIM) & 0x8000) != 0;
                 string aimText = "off";
-                if (aiming && snap.Local is not null)
+                if (aiming && snap.Local is not null && snap.Local.Alive)
                 {
-                    var aim = Aimbot.FindBestTarget(snap);
-                    if (aim is not null)
+                    try
                     {
-                        Aimbot.Apply(proc, snap.Local, aim, AimSmooth);
-                        aimText = $"-> {aim.Target.Name} d={aim.Distance:F1}";
+                        var aim = Aimbot.FindBestTarget(snap);
+                        if (aim is not null)
+                        {
+                            Aimbot.Apply(proc, snap.Local, aim, AimSmooth);
+                            aimText = $"-> {aim.Target.Name} d={aim.Distance:F1}";
+                        }
+                        else { aimText = "no target"; }
                     }
-                    else
-                    {
-                        aimText = "no target";
-                    }
+                    catch { aimText = "skip"; }
                 }
 
                 var localName = snap.Local?.Name ?? "?";
