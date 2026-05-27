@@ -50,12 +50,34 @@ public static class Aimbot
         return (yaw, pitch);
     }
 
-    public static void Apply(AcProcess proc, Player local, AimResult aim)
+    /// <summary>
+    /// Write the desired aim with a smoothing factor in [0..1]:
+    ///   newRot = currentRot + (targetRot - currentRot) * smooth
+    /// 1.0 = instant snap, 0.2 ≈ humanlike, 0.1 = lazy. Yaw wraparound
+    /// (e.g. -179 → +180) is handled by shortest-arc interpolation.
+    /// </summary>
+    public static void Apply(AcProcess proc, Player local, AimResult aim, float smooth = 1f)
     {
         var rotAddr = local.Address + (int)Offsets.FPSENT_ROTATION;
-        proc.WriteF32(rotAddr + 0, aim.Yaw);   // rotation.x = yaw
-        proc.WriteF32(rotAddr + 4, aim.Pitch); // rotation.y = pitch
-        // rotation.z (roll) left alone
+        if (smooth >= 0.999f)
+        {
+            proc.WriteF32(rotAddr + 0, aim.Yaw);
+            proc.WriteF32(rotAddr + 4, aim.Pitch);
+            return;
+        }
+        var curYaw   = proc.ReadF32(rotAddr + 0);
+        var curPitch = proc.ReadF32(rotAddr + 4);
+        var newYaw   = LerpAngle(curYaw,   aim.Yaw,   smooth);
+        var newPitch = curPitch + (aim.Pitch - curPitch) * smooth;
+        proc.WriteF32(rotAddr + 0, newYaw);
+        proc.WriteF32(rotAddr + 4, newPitch);
+    }
+
+    /// <summary>Shortest-arc lerp for yaw in degrees (handles -180/+180 wrap).</summary>
+    private static float LerpAngle(float from, float to, float t)
+    {
+        var delta = ((to - from + 540f) % 360f) - 180f;
+        return from + delta * t;
     }
 
     private static bool IsSentinel(Vec3 v) =>

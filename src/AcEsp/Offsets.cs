@@ -41,6 +41,7 @@ public static class Offsets
     // is actually the EYE/HEAD position; feet = o.z - eyeheight.
     public const uint FPSENT_O           = 0x0004; // vec3 origin (eye/head), after physent vtable
     public const uint FPSENT_ROTATION    = 0x0034; // vec3 rotation: x=yaw, y=pitch, z=roll
+    public const uint FPSENT_PITCHVEL    = 0x0040; // float (recoil kick velocity on pitch)
     public const uint FPSENT_RADIUS      = 0x004C; // float radius (half-width)
     public const uint FPSENT_EYEHEIGHT   = 0x0050; // float eyeheight (head-to-feet distance)
     public const uint FPSENT_ABOVEEYE    = 0x0058; // float aboveeye (top-of-head above eye)
@@ -48,7 +49,20 @@ public static class Offsets
     public const uint FPSENT_STATE       = 0x0076; // uint8 state, in physent at +0x72 logical +vtable
     public const uint FPSENT_TEAM        = 0x030C; // int32 team
     public const uint FPSENT_NAME        = 0x0205; // char[260] name (we only read 16)
-    public const uint FPSENT_HEALTH      = 0x00EC; // int32 health (playerstate subobject base)
+
+    // Playerstate subobject base at +0xE8 (own vtable at 0xE8, data at 0xEC)
+    public const uint FPSENT_HEALTH      = 0x00EC; // int32 health
+    public const uint FPSENT_ARMOUR      = 0x00F0; // int32 armour
+    public const uint FPSENT_GUNSELECT   = 0x00FC; // int32 currently-selected weapon index
+    public const uint FPSENT_AMMO        = 0x0104; // int32[9] reserve ammo per weapon
+    public const uint FPSENT_MAG         = 0x0128; // int32[9] current magazine per weapon
+    public const uint FPSENT_GUNWAIT     = 0x014C; // int32[9] cooldown ms per weapon
+
+    // Playerent's own roll/sway fields (screen tilt on recoil/movement)
+    public const uint FPSENT_MAXROLL       = 0x0324;
+    public const uint FPSENT_MAXROLLEFFECT = 0x0328;
+    public const uint FPSENT_MOVROLL       = 0x032C;
+    public const uint FPSENT_EFFROLL       = 0x0330;
 
     // fpsent::state values (AC source: ents.h)
     public const int CS_ALIVE    = 0;

@@ -7,7 +7,8 @@ namespace AcEsp;
 
 internal static class Program
 {
-    private const int TargetHz = 60;
+    private const int   TargetHz   = 144;   // higher refresh = smoother ESP + finer aim steps
+    private const float AimSmooth  = 0.22f; // 22% of the gap per tick = ~5-frame lock at 144Hz
 
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -17,6 +18,8 @@ internal static class Program
     private static extern short GetAsyncKeyState(int vKey);
 
     private const int VK_RBUTTON = 0x02;
+    private const int VK_F8      = 0x77;  // god mode toggle
+    private const int VK_F9      = 0x78;  // master cheats toggle
 
     [STAThread]
     public static int Main(string[] args)
@@ -42,11 +45,15 @@ internal static class Program
             using var overlay = new OverlayForm();
             overlay.Show();
 
-            var frameMs = 1000 / TargetHz;
+            var frameMs = Math.Max(1, 1000 / TargetHz);
             using var timer = new System.Windows.Forms.Timer { Interval = frameMs };
 
             (int x, int y, int w, int h) lastBounds = (0, 0, 0, 0);
             int logTick = 0;
+            var cheats = new CheatState();
+            bool f9Latched = false;
+            bool f8Latched = false;
+            Console.WriteLine("hotkeys: RMB=aimbot  F9=master toggle  F8=god mode toggle");
 
             void Tick(object? _, EventArgs __)
             {
@@ -89,6 +96,33 @@ internal static class Program
                 }
                 overlay.SetBoxes(boxes);
 
+                // Hotkey latches (toggle on key down → up cycle, not while held).
+                bool f9Now = (GetAsyncKeyState(VK_F9) & 0x8000) != 0;
+                bool f8Now = (GetAsyncKeyState(VK_F8) & 0x8000) != 0;
+                if (f9Now && !f9Latched)
+                {
+                    bool any = cheats.InfiniteAmmo || cheats.RapidFire ||
+                               cheats.NoRecoil || cheats.NoSway || cheats.RefillArmour;
+                    bool target = !any;
+                    cheats.InfiniteAmmo = target;
+                    cheats.RapidFire    = target;
+                    cheats.NoRecoil     = target;
+                    cheats.NoSway       = target;
+                    cheats.RefillArmour = target;
+                    Console.WriteLine($"[F9] cheats {(target ? "ON" : "OFF")}");
+                }
+                f9Latched = f9Now;
+                if (f8Now && !f8Latched)
+                {
+                    cheats.GodMode = !cheats.GodMode;
+                    Console.WriteLine($"[F8] god mode {(cheats.GodMode ? "ON" : "OFF")}");
+                }
+                f8Latched = f8Now;
+
+                // Apply per-tick cheats to local player.
+                if (snap.Local is not null)
+                    Cheats.ApplyToLocal(proc, snap.Local, cheats);
+
                 // Aimbot: hold RIGHT MOUSE BUTTON to lock onto nearest enemy.
                 bool aiming = (GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0;
                 string aimText = "off";
@@ -97,7 +131,7 @@ internal static class Program
                     var aim = Aimbot.FindBestTarget(snap);
                     if (aim is not null)
                     {
-                        Aimbot.Apply(proc, snap.Local, aim);
+                        Aimbot.Apply(proc, snap.Local, aim, AimSmooth);
                         aimText = $"-> {aim.Target.Name} d={aim.Distance:F1}";
                     }
                     else
@@ -109,9 +143,17 @@ internal static class Program
                 var localName = snap.Local?.Name ?? "?";
                 var localHP = snap.Local?.Health ?? 0;
                 var localState = snap.Local?.State ?? -1;
-                var statusText = $"you={localName}[{localHP}] state={localState}  " +
+                string cheatsLine =
+                    (cheats.InfiniteAmmo ? "ammo " : "") +
+                    (cheats.RapidFire    ? "rapid " : "") +
+                    (cheats.NoRecoil     ? "norec " : "") +
+                    (cheats.NoSway       ? "nosway " : "") +
+                    (cheats.RefillArmour ? "armor " : "") +
+                    (cheats.GodMode      ? "GOD" : "");
+                if (string.IsNullOrWhiteSpace(cheatsLine)) cheatsLine = "off";
+                var statusText = $"you={localName}[{localHP}]  " +
                                  $"enemies={snap.Enemies.Count} drawn={projected}  " +
-                                 $"aim[RMB]={aimText}  win={w}x{h}";
+                                 $"aim[RMB]={aimText}  cheats[F9/F8]={cheatsLine}";
                 overlay.SetStatus("ac-esp  " + statusText);
                 overlay.Render();
 
