@@ -148,36 +148,40 @@ internal static class Program
         return path;
     }
 
+    // Aspect ratio of the rendered ESP box (width = height * this). Constant so
+    // the box never skews when the camera rotates; it just scales with distance.
+    private const float BoxAspect = 0.4f;
+
     private static DrawBox? BuildBox(Snapshot snap, Player enemy, int width, int height)
     {
         if (!enemy.Alive) return null;
-        // In AC, `o` is the EYE position. Top-of-head = o + aboveeye on Z;
-        // feet = o - eyeheight on Z. Width comes from the player's radius
-        // projected to screen at the head/feet x coordinate.
+        // In AC, `o` is the EYE position. We project ONLY the top of the head
+        // and the feet, then derive a fixed-aspect rectangle from those two
+        // screen points. Projecting the side points separately would skew the
+        // rectangle into a parallelogram as the camera rotates.
         var o = enemy.Origin;
         if (o.X <= -1.0f && o.Y <= -1.0f && o.Z <= -1.0f) return null;
 
-        var top    = new Vec3(o.X, o.Y, o.Z + enemy.AboveEye);
-        var bottom = new Vec3(o.X, o.Y, o.Z - enemy.EyeHeight);
-        var left   = new Vec3(o.X - enemy.Radius, o.Y, o.Z);
-        var right  = new Vec3(o.X + enemy.Radius, o.Y, o.Z);
+        var topWorld    = new Vec3(o.X, o.Y, o.Z + enemy.AboveEye);
+        var bottomWorld = new Vec3(o.X, o.Y, o.Z - enemy.EyeHeight);
 
-        var st = Projection.WorldToScreen(snap.ViewMatrix, top,    width, height);
-        var sb = Projection.WorldToScreen(snap.ViewMatrix, bottom, width, height);
-        var sl = Projection.WorldToScreen(snap.ViewMatrix, left,   width, height);
-        var sr = Projection.WorldToScreen(snap.ViewMatrix, right,  width, height);
-        if (st is null || sb is null || sl is null || sr is null) return null;
+        var st = Projection.WorldToScreen(snap.ViewMatrix, topWorld,    width, height);
+        var sb = Projection.WorldToScreen(snap.ViewMatrix, bottomWorld, width, height);
+        if (st is null || sb is null) return null;
 
-        var yTop = Math.Min(st.Value.sy, sb.Value.sy);
-        var yBot = Math.Max(st.Value.sy, sb.Value.sy);
-        var xL   = Math.Min(sl.Value.sx, sr.Value.sx);
-        var xR   = Math.Max(sl.Value.sx, sr.Value.sx);
+        var (tx, ty) = st.Value;
+        var (bx, by) = sb.Value;
+
+        var yTop = Math.Min(ty, by);
+        var yBot = Math.Max(ty, by);
         var boxH = yBot - yTop;
-        var boxW = xR - xL;
-        if (boxH < 4 || boxW < 2) return null;
+        if (boxH < 4) return null;
 
+        var boxW = boxH * BoxAspect;
+        var cx = (tx + bx) * 0.5f;
         var color = TeamColor(snap.Local?.Team ?? -1, enemy.Team);
-        return new DrawBox(xL, yTop, boxW, boxH, color, $"{enemy.Name} [{enemy.Health}]");
+        return new DrawBox(cx - boxW * 0.5f, yTop, boxW, boxH, color,
+            $"{enemy.Name} [{enemy.Health}]");
     }
 
     private static Color TeamColor(int localTeam, int enemyTeam)
