@@ -17,7 +17,7 @@ internal static class Program
     [DllImport("user32.dll")]
     private static extern short GetAsyncKeyState(int vKey);
 
-    private const int VK_RBUTTON = 0x02;
+    private const int VK_F       = 0x46;  // aimbot hold key
     private const int VK_F8      = 0x77;  // god mode toggle
     private const int VK_F9      = 0x78;  // master cheats toggle
 
@@ -53,7 +53,7 @@ internal static class Program
             var cheats = new CheatState();
             bool f9Latched = false;
             bool f8Latched = false;
-            Console.WriteLine("hotkeys: RMB=aimbot  F9=master toggle  F8=god mode toggle");
+            Console.WriteLine("hotkeys: F=aimbot (hold)  F9=master toggle  F8=god mode toggle");
 
             void Tick(object? _, EventArgs __)
             {
@@ -124,7 +124,7 @@ internal static class Program
                     Cheats.ApplyToLocal(proc, snap.Local, cheats);
 
                 // Aimbot: hold RIGHT MOUSE BUTTON to lock onto nearest enemy.
-                bool aiming = (GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0;
+                bool aiming = (GetAsyncKeyState(VK_F) & 0x8000) != 0;
                 string aimText = "off";
                 if (aiming && snap.Local is not null)
                 {
@@ -153,7 +153,7 @@ internal static class Program
                 if (string.IsNullOrWhiteSpace(cheatsLine)) cheatsLine = "off";
                 var statusText = $"you={localName}[{localHP}]  " +
                                  $"enemies={snap.Enemies.Count} drawn={projected}  " +
-                                 $"aim[RMB]={aimText}  cheats[F9/F8]={cheatsLine}";
+                                 $"aim[F]={aimText}  cheats[F9/F8]={cheatsLine}";
                 overlay.SetStatus("ac-esp  " + statusText);
                 overlay.Render();
 
