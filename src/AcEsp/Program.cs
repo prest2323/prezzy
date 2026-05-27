@@ -13,6 +13,11 @@ internal static class Program
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool AllocConsole();
 
+    [DllImport("user32.dll")]
+    private static extern short GetAsyncKeyState(int vKey);
+
+    private const int VK_RBUTTON = 0x02;
+
     [STAThread]
     public static int Main(string[] args)
     {
@@ -84,11 +89,29 @@ internal static class Program
                 }
                 overlay.SetBoxes(boxes);
 
+                // Aimbot: hold RIGHT MOUSE BUTTON to lock onto nearest enemy.
+                bool aiming = (GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0;
+                string aimText = "off";
+                if (aiming && snap.Local is not null)
+                {
+                    var aim = Aimbot.FindBestTarget(snap);
+                    if (aim is not null)
+                    {
+                        Aimbot.Apply(proc, snap.Local, aim);
+                        aimText = $"-> {aim.Target.Name} d={aim.Distance:F1}";
+                    }
+                    else
+                    {
+                        aimText = "no target";
+                    }
+                }
+
                 var localName = snap.Local?.Name ?? "?";
                 var localHP = snap.Local?.Health ?? 0;
                 var localState = snap.Local?.State ?? -1;
                 var statusText = $"you={localName}[{localHP}] state={localState}  " +
-                                 $"enemies={snap.Enemies.Count} drawn={projected}  win={w}x{h}";
+                                 $"enemies={snap.Enemies.Count} drawn={projected}  " +
+                                 $"aim[RMB]={aimText}  win={w}x{h}";
                 overlay.SetStatus("ac-esp  " + statusText);
                 overlay.Render();
 

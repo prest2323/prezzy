@@ -40,6 +40,7 @@ public static class Offsets
     // the start of the playerent object in process memory. AC's `o` (origin)
     // is actually the EYE/HEAD position; feet = o.z - eyeheight.
     public const uint FPSENT_O           = 0x0004; // vec3 origin (eye/head), after physent vtable
+    public const uint FPSENT_ROTATION    = 0x0034; // vec3 rotation: x=yaw, y=pitch, z=roll
     public const uint FPSENT_RADIUS      = 0x004C; // float radius (half-width)
     public const uint FPSENT_EYEHEIGHT   = 0x0050; // float eyeheight (head-to-feet distance)
     public const uint FPSENT_ABOVEEYE    = 0x0058; // float aboveeye (top-of-head above eye)

@@ -10,9 +10,11 @@ namespace AcEsp;
 /// </summary>
 public sealed class AcProcess : IDisposable
 {
-    private const uint PROCESS_VM_READ = 0x0010;
+    private const uint PROCESS_VM_READ          = 0x0010;
+    private const uint PROCESS_VM_WRITE         = 0x0020;
+    private const uint PROCESS_VM_OPERATION     = 0x0008;
     private const uint PROCESS_QUERY_INFORMATION = 0x0400;
-    private const uint LIST_MODULES_32BIT = 0x01;
+    private const uint LIST_MODULES_32BIT       = 0x01;
 
     private readonly IntPtr _handle;
     public IntPtr ModuleBase { get; }
@@ -29,6 +31,11 @@ public sealed class AcProcess : IDisposable
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool ReadProcessMemory(IntPtr hProcess, IntPtr lpBaseAddress,
         byte[] lpBuffer, int dwSize, out int lpNumberOfBytesRead);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool WriteProcessMemory(IntPtr hProcess, IntPtr lpBaseAddress,
+        byte[] lpBuffer, int nSize, out int lpNumberOfBytesWritten);
 
     [DllImport("psapi.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -54,7 +61,10 @@ public sealed class AcProcess : IDisposable
                 "AssaultCube is not running. Launch ac_client.exe first.");
         var proc = processes[0];
 
-        var handle = OpenProcess(PROCESS_VM_READ | PROCESS_QUERY_INFORMATION, false, proc.Id);
+        var handle = OpenProcess(
+            PROCESS_VM_READ | PROCESS_VM_WRITE | PROCESS_VM_OPERATION
+            | PROCESS_QUERY_INFORMATION,
+            false, proc.Id);
         if (handle == IntPtr.Zero)
         {
             var err = Marshal.GetLastWin32Error();
@@ -143,6 +153,15 @@ public sealed class AcProcess : IDisposable
         var len = nul >= 0 ? nul : buf.Length;
         return Encoding.ASCII.GetString(buf, 0, len);
     }
+
+    public bool WriteBytes(IntPtr addr, byte[] buffer)
+    {
+        return WriteProcessMemory(_handle, addr, buffer, buffer.Length, out var written)
+               && written == buffer.Length;
+    }
+
+    public bool WriteF32(IntPtr addr, float value) =>
+        WriteBytes(addr, BitConverter.GetBytes(value));
 
     public IntPtr ResolveModule(uint offset) => ModuleBase + (int)offset;
 
