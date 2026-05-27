@@ -3,1344 +3,961 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Looking Inside a Running Game — Preston Lukens</title>
+<title>Looking Inside a Running Game — Preston Lukens · W4</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght,SOFT@9..144,300..900,0..100&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght,SOFT@9..144,300..900,0..100&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com"></script>
+<script>
+  tailwind.config = {
+    theme: {
+      extend: {
+        colors: {
+          ink:   '#0F172A',
+          ink2:  '#475569',
+          ink3:  '#94A3B8',
+          rule:  '#E2E8F0',
+          paper: '#FAFAF6',
+          paper2:'#FFFFFF',
+          accent:'#D85416',
+          accent2:'#FEF3EC',
+          accent3:'#7C2D0E',
+          good:  '#15803D',
+          bad:   '#B91C1C',
+        },
+        fontFamily: {
+          display: ['Fraunces', 'serif'],
+          sans:    ['Inter', 'system-ui', 'sans-serif'],
+          mono:    ['JetBrains Mono', 'monospace'],
+        },
+      },
+    },
+  }
+</script>
 <style>
-  :root {
-    --bg:        #0E1116;
-    --bg-2:      #161A23;
-    --surface:   #1F2430;
-    --rule:      #2B313F;
-    --ink:       #F2EBDD;
-    --ink-dim:   #B6B0A2;
-    --ink-mute:  #6E7180;
-    --amber:     #F2A93B;
-    --amber-dim: #B88128;
-    --green:     #6FCF97;
-    --red:       #E2725B;
-    --paper:     #F4ECDE;
-  }
+  html, body { background: #FAFAF6; height: 100%; width: 100%; overflow: hidden; }
+  body { font-family: 'Inter', system-ui, sans-serif; color: #0F172A; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
 
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-
-  html, body {
-    background: var(--bg);
-    color: var(--ink);
-    font-family: 'Fraunces', 'Iowan Old Style', Georgia, serif;
-    font-variation-settings: 'opsz' 14, 'SOFT' 30;
-    font-weight: 400;
-    overflow: hidden;
-    height: 100%;
-    width: 100%;
-    -webkit-font-smoothing: antialiased;
-  }
-
+  /* paper noise */
   body::before {
-    /* film grain */
-    content: '';
-    position: fixed;
-    inset: 0;
-    pointer-events: none;
-    opacity: 0.035;
-    z-index: 1000;
-    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='240' height='240'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='1.1' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 0.7 0'/></filter><rect width='100%25' height='100%25' filter='url(%23n)'/></svg>");
+    content:''; position:fixed; inset:0; pointer-events:none; opacity:.03; z-index:1000;
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='240' height='240'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='1.0' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0'/></filter><rect width='100%25' height='100%25' filter='url(%23n)'/></svg>");
   }
 
-  .stage {
-    position: relative;
-    height: 100vh;
-    width: 100vw;
-    overflow: hidden;
-  }
+  .display { font-family: 'Fraunces', serif; font-variation-settings: 'opsz' 144, 'SOFT' 20; letter-spacing: -0.025em; }
+  .display-med { font-family: 'Fraunces', serif; font-variation-settings: 'opsz' 36, 'wght' 500, 'SOFT' 30; }
+  em { font-family: 'Fraunces', serif; font-variation-settings: 'opsz' 144, 'wght' 500, 'SOFT' 50; font-style: italic; color: #D85416; }
 
-  .deck {
-    display: flex;
-    height: 100%;
-    transition: transform 600ms cubic-bezier(.7,.0,.2,1);
-    will-change: transform;
-  }
+  .stage { position: relative; height: 100vh; width: 100vw; overflow: hidden; }
+  .deck { display: flex; height: 100%; transition: transform 550ms cubic-bezier(.65,.0,.25,1); will-change: transform; }
+  .slide { flex: 0 0 100vw; height: 100vh; padding: 6vh 8vw 14vh; position: relative; display: flex; flex-direction: column; overflow: hidden; }
 
-  .slide {
-    flex: 0 0 100vw;
-    height: 100vh;
-    padding: 6vh 9vw;
-    position: relative;
-    display: grid;
-    grid-template-rows: auto 1fr auto;
-    overflow: hidden;
-  }
-
-  /* ─── chrome (top + bottom rails) ─── */
-  .chrome-top {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
+  /* step header */
+  .step {
+    display: inline-flex; align-items: center; gap: 12px;
     font-family: 'JetBrains Mono', monospace;
-    font-size: 11px;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-    color: var(--ink-mute);
+    font-size: 11px; letter-spacing: 0.22em; text-transform: uppercase;
+    color: #94A3B8;
   }
-  .chrome-top .lbl { color: var(--amber); }
-  .chrome-bottom {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 10px;
-    letter-spacing: 0.18em;
-    text-transform: uppercase;
-    color: var(--ink-mute);
-    margin-top: auto;
+  .step .dot { width: 6px; height: 6px; border-radius: 50%; background: #D85416; }
+  .step .num { color: #D85416; font-weight: 700; }
+
+  /* nav bar bottom-left */
+  .nav-bar {
+    position: fixed; bottom: 3.5vh; left: 4vw;
+    display: flex; align-items: center; gap: 14px; z-index: 100;
+  }
+  .nav-btn {
+    width: 60px; height: 60px; border-radius: 50%;
+    border: 2px solid #0F172A; background: #FFFFFF; color: #0F172A;
+    font-size: 26px; line-height: 1;
+    cursor: pointer; display: flex; align-items: center; justify-content: center;
+    transition: all 180ms cubic-bezier(.4,0,.2,1);
+    touch-action: manipulation; -webkit-tap-highlight-color: transparent; user-select: none;
+    font-family: 'Fraunces', serif; font-variation-settings: 'wght' 500;
+  }
+  .nav-btn:hover, .nav-btn:active { background: #0F172A; color: #FFFFFF; transform: scale(1.06); }
+  .nav-btn:disabled { opacity: .25; cursor: default; }
+  .nav-btn:disabled:hover { background: #FFFFFF; color: #0F172A; transform: none; }
+  .nav-counter {
+    font-family: 'JetBrains Mono', monospace; font-size: 12px;
+    letter-spacing: .15em; color: #94A3B8; margin-left: 4px; min-width: 64px;
+  }
+  .nav-counter b { color: #D85416; font-weight: 700; }
+
+  /* corner brand */
+  .corner {
+    position: fixed; top: 3.5vh; right: 4vw;
+    font-family: 'JetBrains Mono', monospace; font-size: 10px;
+    letter-spacing: .2em; text-transform: uppercase; color: #94A3B8; z-index: 50;
+  }
+  .corner b { color: #D85416; font-weight: 700; }
+  .keyhint {
+    position: fixed; bottom: 4vh; right: 4vw;
+    font-family: 'JetBrains Mono', monospace; font-size: 10px;
+    letter-spacing: .2em; text-transform: uppercase; color: #94A3B8; opacity: .7; z-index: 100;
+  }
+  .keyhint kbd { display: inline-block; padding: 2px 6px; border: 1px solid #E2E8F0; border-radius: 3px; color: #475569; margin: 0 2px; }
+
+  /* i used this callout */
+  .i-used {
+    display: inline-flex; align-items: center; gap: 12px;
+    background: #FEF3EC; color: #7C2D0E;
+    padding: 14px 20px; border-radius: 6px; border-left: 4px solid #D85416;
+    font-family: 'Inter', sans-serif; font-weight: 500;
+    font-size: clamp(15px, 1.15vw, 18px);
+    margin-top: 24px; max-width: 56ch; line-height: 1.45;
+  }
+  .i-used::before { content: '↳'; color: #D85416; font-family: 'JetBrains Mono', monospace; font-size: 1.3em; flex-shrink: 0; font-weight: 700; }
+  .i-used b {
+    color: #D85416; font-weight: 700; text-transform: uppercase;
+    font-size: 0.7em; letter-spacing: 0.18em;
+    font-family: 'JetBrains Mono', monospace; margin-right: 6px;
   }
 
-  .hexstrip {
-    flex: 1;
-    margin: 0 2.5em;
-    height: 1px;
-    background: linear-gradient(to right, var(--rule) 0 50%, transparent 50%);
-    background-size: 8px 1px;
-    position: relative;
+  /* animated reveals */
+  .slide:not(.active) .reveal { opacity: 0; transform: translateY(12px); }
+  .slide.active .reveal {
+    animation: rise 600ms cubic-bezier(.2,.7,.2,1) both;
   }
-  .hexstrip .progress {
-    position: absolute;
-    top: -2px;
-    left: 0;
-    height: 5px;
-    width: 0%;
-    background: var(--amber);
-    transition: width 600ms cubic-bezier(.7,.0,.2,1);
-  }
+  .slide.active .reveal:nth-child(1) { animation-delay: 80ms; }
+  .slide.active .reveal:nth-child(2) { animation-delay: 180ms; }
+  .slide.active .reveal:nth-child(3) { animation-delay: 280ms; }
+  .slide.active .reveal:nth-child(4) { animation-delay: 380ms; }
+  .slide.active .reveal:nth-child(5) { animation-delay: 480ms; }
+  @keyframes rise { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
 
-  /* ─── typography ─── */
-  h1 {
-    font-family: 'Fraunces', serif;
-    font-variation-settings: 'opsz' 144, 'wght' 600, 'SOFT' 0;
-    font-size: clamp(56px, 9.5vw, 156px);
-    line-height: 0.92;
-    letter-spacing: -0.025em;
-    color: var(--ink);
-  }
-  h2 {
-    font-family: 'Fraunces', serif;
-    font-variation-settings: 'opsz' 96, 'wght' 500, 'SOFT' 20;
-    font-size: clamp(40px, 5.5vw, 84px);
-    line-height: 1.0;
-    letter-spacing: -0.02em;
-  }
-  h3 {
-    font-family: 'Fraunces', serif;
-    font-variation-settings: 'opsz' 36, 'wght' 500, 'SOFT' 40;
-    font-size: clamp(20px, 1.6vw, 24px);
-    line-height: 1.15;
-    letter-spacing: -0.01em;
-    color: var(--amber);
-  }
-  p, li {
-    font-size: clamp(15px, 1.18vw, 19px);
-    line-height: 1.55;
-    color: var(--ink-dim);
-    font-variation-settings: 'opsz' 18, 'wght' 380, 'SOFT' 30;
-    max-width: 56ch;
-  }
-  em { color: var(--ink); font-style: italic; }
-  strong { color: var(--ink); font-weight: 600; }
-  code, .mono {
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 0.92em;
-    color: var(--amber);
-  }
+  /* ─── INTERACTIVES ─── */
 
-  ul.bare { list-style: none; }
-
-  /* slide number marker */
-  .slide-no {
-    font-family: 'Fraunces', serif;
-    font-variation-settings: 'opsz' 144, 'wght' 300, 'SOFT' 100;
-    font-size: clamp(140px, 22vw, 340px);
-    line-height: 0.8;
-    position: absolute;
-    color: rgba(242,169,59,0.05);
-    pointer-events: none;
-    user-select: none;
-    z-index: 0;
-  }
-
-  .content { position: relative; z-index: 1; }
-
-  /* ─── SLIDE 1 — Title ─── */
-  #s1 .title-block {
-    align-self: center;
-    margin-top: -6vh;
-  }
-  #s1 h1 span.amber { color: var(--amber); font-style: italic; font-variation-settings: 'opsz' 144, 'wght' 500, 'SOFT' 70; }
-  #s1 .subtitle {
-    margin-top: 3vh;
-    max-width: 64ch;
-    font-size: clamp(18px, 1.6vw, 26px);
-    font-variation-settings: 'opsz' 24, 'wght' 360, 'SOFT' 50;
-    color: var(--ink-dim);
-    line-height: 1.4;
-  }
-  #s1 .credit {
-    margin-top: 5vh;
-    display: flex;
-    gap: 2.5em;
-    flex-wrap: wrap;
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 12px;
-    letter-spacing: 0.15em;
-    text-transform: uppercase;
-    color: var(--ink-mute);
-  }
-  #s1 .credit b { display: block; color: var(--ink); font-weight: 500; margin-top: 0.4em; letter-spacing: 0.04em; text-transform: none; font-family: 'Fraunces', serif; font-variation-settings: 'opsz' 24, 'wght' 500, 'SOFT' 50; font-size: 18px; }
-
-  /* ─── SLIDE 2 — The Question ─── */
-  #s2 .content {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 6vw;
-    align-items: center;
-    height: 100%;
-  }
-  #s2 .pull-quote {
-    font-family: 'Fraunces', serif;
-    font-variation-settings: 'opsz' 96, 'wght' 400, 'SOFT' 60;
-    font-size: clamp(36px, 4.8vw, 76px);
-    line-height: 1.0;
-    color: var(--ink);
-    letter-spacing: -0.02em;
-  }
-  #s2 .pull-quote::before { content: '"'; color: var(--amber); }
-  #s2 .pull-quote::after  { content: '"'; color: var(--amber); }
-  #s2 .examples {
-    border-left: 1px solid var(--rule);
-    padding-left: 3vw;
-  }
-  #s2 .examples h3 { margin-bottom: 1.2em; }
-  #s2 .examples ul { display: grid; gap: 0.9em; }
-  #s2 .examples li {
-    display: flex;
-    align-items: baseline;
-    gap: 1em;
-    font-family: 'Fraunces', serif;
-    font-variation-settings: 'opsz' 36, 'wght' 400, 'SOFT' 40;
-    font-size: clamp(20px, 1.7vw, 26px);
-    color: var(--ink);
-  }
-  #s2 .examples li .tag {
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 11px;
-    color: var(--amber);
-    width: 2em;
-    letter-spacing: 0.1em;
-  }
-  #s2 .closing {
-    grid-column: 1 / -1;
-    margin-top: 2vh;
-    font-family: 'Fraunces', serif;
-    font-variation-settings: 'opsz' 36, 'wght' 350, 'SOFT' 60;
-    font-style: italic;
-    font-size: clamp(18px, 1.5vw, 24px);
-    color: var(--ink-dim);
-  }
-
-  /* ─── SLIDE 3 — Memory analogy ─── */
-  #s3 .content {
-    display: grid;
-    grid-template-columns: 1.05fr 0.95fr;
-    gap: 5vw;
-    align-items: center;
-    height: 100%;
-  }
-  #s3 h2 { margin-bottom: 0.8em; }
-  #s3 .lede { margin-bottom: 1.6em; }
-  #s3 .funcs {
-    margin-top: 2em;
-    display: grid;
-    gap: 0.7em;
-    border-top: 1px solid var(--rule);
-    padding-top: 1.6em;
-  }
-  #s3 .funcs .fn {
-    display: grid;
-    grid-template-columns: minmax(180px, max-content) 1em 1fr;
-    align-items: baseline;
-    column-gap: 1em;
-  }
-  #s3 .funcs .name {
-    font-family: 'JetBrains Mono', monospace;
-    color: var(--amber);
-    font-size: 0.95rem;
-  }
-  #s3 .funcs .arrow { color: var(--ink-mute); }
-  #s3 .funcs .what {
-    font-family: 'Fraunces', serif;
-    font-variation-settings: 'opsz' 24, 'wght' 400, 'SOFT' 40;
-    font-size: 17px;
-    color: var(--ink);
-  }
-  /* diagram on the right */
-  #s3 .diagram {
-    position: relative;
-    height: 60vh;
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    gap: 18px;
-  }
-  .box {
-    position: relative;
-    border: 1px solid var(--rule);
-    background: var(--bg-2);
-    padding: 1.4em 1.6em;
-    border-radius: 4px;
-  }
-  .box.proc { padding: 1.6em 1.8em; }
-  .box .label-tag {
-    position: absolute;
-    top: -10px;
-    left: 14px;
-    background: var(--bg);
-    padding: 0 8px;
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 10px;
-    letter-spacing: 0.18em;
-    text-transform: uppercase;
-    color: var(--amber);
-  }
-  .box .pid { font-family: 'JetBrains Mono', monospace; font-size: 10px; color: var(--ink-mute); letter-spacing: 0.1em; margin-bottom: 4px; }
-  .box .pname { font-family: 'Fraunces', serif; font-variation-settings: 'opsz' 36, 'wght' 500, 'SOFT' 40; font-size: 22px; color: var(--ink); }
-  .box .pdesc { font-size: 13px; color: var(--ink-mute); margin-top: 6px; }
-  .box.attacker { border-color: var(--amber); box-shadow: 0 0 0 1px var(--amber) inset, 0 0 32px -8px var(--amber-dim); }
-  .box.attacker .label-tag { color: var(--amber); }
-  .diagram .arrow-row {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 14px;
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 11px;
-    color: var(--amber);
-    letter-spacing: 0.15em;
-  }
-  .diagram .arrow-row .line {
-    flex: 1;
-    height: 1px;
-    background: var(--amber);
-    position: relative;
-  }
-  .diagram .arrow-row .line::after {
-    content: '';
-    position: absolute;
-    top: -3px;
-    right: 0;
-    width: 0; height: 0;
-    border-left: 7px solid var(--amber);
-    border-top: 4px solid transparent;
-    border-bottom: 4px solid transparent;
-  }
-
-  /* hex dump strip inside diagram */
-  .hexdump {
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 10px;
-    color: var(--ink-mute);
-    line-height: 1.4;
-    margin-top: 10px;
-    user-select: none;
-  }
-  .hexdump .hl { color: var(--amber); }
-  .hexdump .addr { color: var(--ink-dim); }
-
-  /* ─── SLIDE 4 — Why AC ─── */
-  #s4 .content {
-    display: flex;
-    flex-direction: column;
-    height: 100%;
-    justify-content: center;
-    gap: 4vh;
-  }
-  #s4 .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; }
-  #s4 .card {
-    border: 1px solid var(--rule);
-    background: var(--bg-2);
-    padding: 28px 28px 32px;
-    border-radius: 4px;
-    position: relative;
-    overflow: hidden;
-  }
-  #s4 .card .num {
-    position: absolute;
-    top: 8px;
-    right: 14px;
-    font-family: 'Fraunces', serif;
-    font-variation-settings: 'opsz' 144, 'wght' 300, 'SOFT' 100;
-    font-size: 110px;
-    line-height: 1;
-    color: rgba(242,169,59,0.08);
-    pointer-events: none;
-  }
-  #s4 .card h3 {
-    font-size: 22px;
-    margin-bottom: 14px;
-    color: var(--amber);
-    text-transform: uppercase;
-    letter-spacing: 0.1em;
-    font-family: 'JetBrains Mono', monospace;
-    font-weight: 500;
-  }
-  #s4 .card p { color: var(--ink); }
-  #s4 .footer-note {
-    color: var(--ink-mute);
-    border-left: 2px solid var(--amber);
-    padding-left: 18px;
-    max-width: 75ch;
-    font-style: italic;
-  }
-
-  /* ─── SLIDE 5 — Offsets (interactive) ─── */
-  #s5 .content {
-    display: grid;
-    grid-template-columns: 1fr 1.2fr;
-    gap: 5vw;
-    align-items: center;
-    height: 100%;
-  }
-  #s5 h2 { margin-bottom: 0.6em; }
-  #s5 .analogy {
-    margin-top: 2em;
-    border-top: 1px solid var(--rule);
-    padding-top: 1.6em;
-    font-style: italic;
-    color: var(--ink);
-    font-family: 'Fraunces', serif;
-    font-variation-settings: 'opsz' 36, 'wght' 360, 'SOFT' 50;
-    font-size: clamp(17px, 1.25vw, 20px);
-    max-width: 42ch;
-  }
-  .interactive-pane {
-    background: var(--bg-2);
-    border: 1px solid var(--rule);
-    padding: 30px;
-    border-radius: 6px;
-    position: relative;
-  }
-  .interactive-pane .pane-tag {
-    position: absolute;
-    top: -10px;
-    left: 18px;
-    background: var(--bg);
-    padding: 0 10px;
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 10px;
-    letter-spacing: 0.2em;
-    text-transform: uppercase;
-    color: var(--amber);
+  /* offset slider */
+  .interactive { background: #FFFFFF; border: 2px solid #0F172A; padding: 32px 36px; border-radius: 8px; position: relative; }
+  .interactive::before {
+    content: '◉ TOUCH / DRAG TO PLAY'; position: absolute; top: -12px; left: 20px;
+    background: #FAFAF6; padding: 0 10px;
+    font-family: 'JetBrains Mono', monospace; font-size: 10px;
+    letter-spacing: 0.18em; color: #D85416; font-weight: 700;
   }
   .mem-bar {
-    position: relative;
-    height: 56px;
-    border: 1px solid var(--rule);
-    border-radius: 3px;
-    background: linear-gradient(to right,
-      rgba(242,169,59,0.0),
-      rgba(242,169,59,0.06),
-      rgba(242,169,59,0.0));
-    margin: 28px 0 12px;
+    position: relative; height: 60px; background: #F1F5F9; border: 1px solid #E2E8F0;
+    border-radius: 4px; margin: 36px 0 18px;
   }
   .mem-bar .ruler {
-    position: absolute;
-    bottom: -22px;
-    left: 0; right: 0;
-    display: flex;
-    justify-content: space-between;
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 10px;
-    color: var(--ink-mute);
-    letter-spacing: 0.1em;
+    position: absolute; bottom: -22px; left: 0; right: 0; display: flex; justify-content: space-between;
+    font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #94A3B8; letter-spacing: 0.08em;
   }
   .mem-bar .base-marker, .mem-bar .target-marker {
-    position: absolute;
-    top: -6px;
-    bottom: -6px;
-    width: 2px;
-    background: var(--amber);
-    transition: left 300ms cubic-bezier(.7,.0,.2,1);
+    position: absolute; top: -10px; bottom: -10px; width: 3px; background: #0F172A;
+    transition: left 280ms cubic-bezier(.65,0,.25,1);
   }
-  .mem-bar .base-marker { background: var(--green); }
+  .mem-bar .target-marker { background: #D85416; }
   .mem-bar .base-marker::after, .mem-bar .target-marker::after {
-    content: attr(data-label);
-    position: absolute;
-    top: -22px;
-    left: 50%;
-    transform: translateX(-50%);
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 10px;
-    letter-spacing: 0.1em;
-    color: var(--green);
-    white-space: nowrap;
+    content: attr(data-label); position: absolute; top: -22px; left: 50%; transform: translateX(-50%);
+    font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.12em;
+    color: #0F172A; white-space: nowrap; font-weight: 700; text-transform: uppercase;
   }
-  .mem-bar .target-marker::after { color: var(--amber); }
+  .mem-bar .target-marker::after { color: #D85416; }
   .mem-bar .offset-band {
-    position: absolute;
-    top: 12px; bottom: 12px;
-    background: rgba(242,169,59,0.15);
-    border-left: 1px dashed var(--amber);
-    border-right: 1px dashed var(--amber);
-    transition: left 300ms cubic-bezier(.7,.0,.2,1), width 300ms cubic-bezier(.7,.0,.2,1);
+    position: absolute; top: 14px; bottom: 14px; background: #FEF3EC;
+    border-left: 2px dashed #D85416; border-right: 2px dashed #D85416;
+    transition: left 280ms cubic-bezier(.65,0,.25,1), width 280ms cubic-bezier(.65,0,.25,1);
   }
   .mem-bar .offset-band::after {
-    content: 'OFFSET = 0x18AC00';
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 11px;
-    color: var(--amber);
-    letter-spacing: 0.1em;
-    white-space: nowrap;
+    content: 'OFFSET = 0x18AC00 · DOESN\'T CHANGE'; position: absolute;
+    top: 50%; left: 50%; transform: translate(-50%, -50%);
+    font-family: 'JetBrains Mono', monospace; font-size: 11px;
+    color: #7C2D0E; letter-spacing: 0.1em; white-space: nowrap; font-weight: 700;
   }
-  #s5 .controls {
-    margin-top: 44px;
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
-  }
-  #s5 .control-row {
-    display: grid;
-    grid-template-columns: 130px 1fr 120px;
-    align-items: center;
-    gap: 16px;
-  }
-  #s5 .ctrl-label {
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 11px;
-    color: var(--ink-mute);
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-  }
-  #s5 .ctrl-value {
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 14px;
-    color: var(--amber);
-    text-align: right;
-  }
-  input[type="range"] {
-    -webkit-appearance: none;
-    width: 100%;
-    background: transparent;
-  }
-  input[type="range"]::-webkit-slider-runnable-track {
-    height: 2px;
-    background: var(--rule);
-  }
-  input[type="range"]::-moz-range-track {
-    height: 2px;
-    background: var(--rule);
-  }
+  .controls { margin-top: 48px; display: flex; flex-direction: column; gap: 14px; }
+  .control-row { display: grid; grid-template-columns: 140px 1fr 130px; align-items: center; gap: 18px; }
+  .ctrl-label { font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #475569; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 700; }
+  .ctrl-value { font-family: 'JetBrains Mono', monospace; font-size: 15px; color: #D85416; text-align: right; font-weight: 700; }
+  input[type="range"] { -webkit-appearance: none; width: 100%; background: transparent; height: 32px; }
+  input[type="range"]::-webkit-slider-runnable-track { height: 3px; background: #E2E8F0; border-radius: 2px; }
+  input[type="range"]::-moz-range-track { height: 3px; background: #E2E8F0; border-radius: 2px; }
   input[type="range"]::-webkit-slider-thumb {
-    -webkit-appearance: none;
-    width: 18px; height: 18px;
-    border-radius: 50%;
-    background: var(--amber);
-    border: 2px solid var(--bg);
-    margin-top: -8px;
-    cursor: pointer;
-    box-shadow: 0 0 12px var(--amber-dim);
+    -webkit-appearance: none; width: 28px; height: 28px; border-radius: 50%;
+    background: #D85416; border: 3px solid #FFFFFF; margin-top: -13px; cursor: pointer;
+    box-shadow: 0 2px 10px rgba(216,84,22,0.35);
   }
   input[type="range"]::-moz-range-thumb {
-    width: 18px; height: 18px;
-    border-radius: 50%;
-    background: var(--amber);
-    border: 2px solid var(--bg);
-    cursor: pointer;
-    box-shadow: 0 0 12px var(--amber-dim);
+    width: 28px; height: 28px; border-radius: 50%; background: #D85416; border: 3px solid #FFFFFF;
+    cursor: pointer; box-shadow: 0 2px 10px rgba(216,84,22,0.35);
   }
-  #s5 .formula {
-    margin-top: 24px;
-    padding-top: 22px;
-    border-top: 1px solid var(--rule);
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 14px;
-    color: var(--ink);
-    display: grid;
-    grid-template-columns: max-content 1fr;
-    gap: 8px 16px;
+  .formula {
+    margin-top: 26px; padding-top: 22px; border-top: 1px solid #E2E8F0;
+    font-family: 'JetBrains Mono', monospace; font-size: 14px;
+    display: grid; grid-template-columns: max-content 1fr; gap: 8px 18px; color: #475569;
   }
-  #s5 .formula b { color: var(--green); font-weight: 500; }
-  #s5 .formula .plus { color: var(--ink-mute); }
-  #s5 .formula .res { color: var(--amber); }
+  .formula b { color: #0F172A; font-weight: 700; }
+  .formula .res { color: #D85416; font-weight: 700; }
 
-  /* ─── SLIDE 6 — Projection ─── */
-  #s6 .content {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 5vw;
-    align-items: center;
-    height: 100%;
-  }
-  #s6 .visual {
-    background: var(--bg-2);
-    border: 1px solid var(--rule);
-    padding: 24px;
-    border-radius: 6px;
-    position: relative;
-    aspect-ratio: 4 / 3;
-    overflow: hidden;
-  }
-  #s6 .visual svg { width: 100%; height: 100%; display: block; }
-  #s6 .visual .swatch {
-    position: absolute;
-    bottom: 12px;
-    left: 16px;
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 10px;
-    color: var(--ink-mute);
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-  }
-  #s6 .visual .swatch span { color: var(--amber); }
-  #s6 ul.bare { display: grid; gap: 0.9em; margin-top: 1.5em; }
-  #s6 ul.bare li { display: grid; grid-template-columns: 24px 1fr; gap: 14px; align-items: baseline; }
-  #s6 ul.bare li .n {
-    color: var(--amber);
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 12px;
-    letter-spacing: 0.1em;
-  }
-  #s6 .matrix-mini {
-    margin-top: 2em;
-    border-top: 1px solid var(--rule);
-    padding-top: 1.4em;
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 12px;
-    color: var(--ink-mute);
-    display: grid;
-    grid-template-columns: max-content 1fr;
-    gap: 6px 12px;
-  }
-  #s6 .matrix-mini b { color: var(--amber); }
-
-  /* ─── SLIDE 7 — The bug ─── */
-  #s7 .content {
-    display: grid;
-    grid-template-columns: 0.95fr 1.05fr;
-    gap: 5vw;
-    align-items: center;
-    height: 100%;
-  }
-  #s7 .story h2 { margin-bottom: 0.8em; }
-  #s7 .story .console {
-    margin-top: 1.6em;
-    background: var(--bg-2);
-    border: 1px solid var(--rule);
-    padding: 16px 22px;
-    border-radius: 4px;
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 13px;
-    color: var(--ink);
-    line-height: 1.7;
-  }
-  #s7 .console .ok { color: var(--green); }
-  #s7 .console .bad { color: var(--red); }
-  #s7 .console .meta { color: var(--ink-mute); }
-  #s7 .lesson {
-    margin-top: 1.6em;
-    font-family: 'Fraunces', serif;
-    font-variation-settings: 'opsz' 36, 'wght' 400, 'SOFT' 60;
-    font-style: italic;
-    color: var(--amber);
-    font-size: clamp(17px, 1.3vw, 21px);
-    max-width: 44ch;
-  }
-  /* matrix interactive */
-  .matrix-toggle {
-    display: flex;
-    gap: 0;
-    margin-bottom: 18px;
-  }
+  /* matrix grid */
+  .matrix-toggle { display: flex; gap: 0; margin-bottom: 22px; }
   .matrix-toggle button {
-    background: transparent;
-    border: 1px solid var(--rule);
-    color: var(--ink-dim);
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 11px;
-    letter-spacing: 0.15em;
-    text-transform: uppercase;
-    padding: 10px 18px;
-    cursor: pointer;
-    transition: all 200ms;
+    background: #FFFFFF; border: 2px solid #0F172A; color: #0F172A;
+    font-family: 'JetBrains Mono', monospace; font-size: 11px;
+    letter-spacing: 0.15em; text-transform: uppercase; padding: 14px 22px;
+    cursor: pointer; font-weight: 700; touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent; transition: all 200ms;
   }
-  .matrix-toggle button:first-child { border-radius: 3px 0 0 3px; border-right-width: 0; }
-  .matrix-toggle button:last-child { border-radius: 0 3px 3px 0; }
-  .matrix-toggle button.active {
-    background: var(--amber);
-    color: var(--bg);
-    border-color: var(--amber);
-  }
-  .matrix-grid {
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 3px;
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 13px;
-    margin-bottom: 18px;
-    user-select: none;
-  }
+  .matrix-toggle button:first-child { border-radius: 3px 0 0 3px; }
+  .matrix-toggle button:last-child { border-radius: 0 3px 3px 0; border-left: none; }
+  .matrix-toggle button.active { background: #0F172A; color: #FFFFFF; }
+  .matrix-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; font-family: 'JetBrains Mono', monospace; font-size: 15px; margin-bottom: 20px; }
   .matrix-grid .cell {
-    background: var(--surface);
-    border: 1px solid var(--rule);
-    padding: 14px 0;
-    text-align: center;
-    color: var(--ink-dim);
-    position: relative;
-    transition: all 250ms;
+    background: #F1F5F9; border: 1px solid #E2E8F0; padding: 16px 0; text-align: center;
+    color: #475569; position: relative; transition: all 220ms; font-weight: 500;
   }
   .matrix-grid .cell.hl {
-    background: rgba(242,169,59,0.15);
-    border-color: var(--amber);
-    color: var(--amber);
+    background: #D85416; border-color: #D85416; color: #FFFFFF; font-weight: 700;
+    box-shadow: 0 4px 12px rgba(216,84,22,0.3);
   }
-  .matrix-grid .cell .idx {
-    position: absolute;
-    top: 2px;
-    left: 5px;
-    font-size: 9px;
-    color: var(--ink-mute);
-  }
+  .matrix-grid .cell .idx { position: absolute; top: 3px; left: 5px; font-size: 9px; color: #94A3B8; font-weight: 400; }
+  .matrix-grid .cell.hl .idx { color: #FFFFFF; opacity: 0.7; }
   .matrix-result {
-    background: var(--bg-2);
-    border: 1px solid var(--rule);
-    padding: 16px 20px;
-    border-radius: 4px;
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 12px;
-    color: var(--ink-dim);
-    line-height: 1.6;
+    background: #F8FAFC; border: 2px solid #0F172A; padding: 18px 22px; border-radius: 6px;
+    font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #475569; line-height: 1.6;
   }
-  .matrix-result .computed { color: var(--amber); }
-  .matrix-result .verdict { color: var(--ink-mute); margin-top: 8px; font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; }
-  .matrix-result .verdict.good { color: var(--green); }
-  .matrix-result .verdict.bad { color: var(--red); }
+  .matrix-result .computed { color: #D85416; font-weight: 700; }
+  .matrix-result .verdict { margin-top: 10px; font-size: 12px; letter-spacing: 0.15em; text-transform: uppercase; font-weight: 700; }
+  .matrix-result .verdict.good { color: #15803D; }
+  .matrix-result .verdict.bad { color: #B91C1C; }
 
-  /* ─── SLIDE 8 — close ─── */
-  #s8 .content {
-    display: grid;
-    grid-template-columns: 1.05fr 0.95fr;
-    gap: 5vw;
-    align-items: center;
-    height: 100%;
+  /* mailbox row */
+  .mailboxes { display: flex; gap: 4px; width: 100%; }
+  .mailbox {
+    flex: 1; aspect-ratio: 1 / 1.3; border: 2px solid #0F172A; background: #FFFFFF;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #94A3B8;
+    position: relative; border-radius: 4px;
   }
-  #s8 h2 { margin-bottom: 0.6em; }
-  #s8 .split {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 28px;
-    margin-top: 2em;
-    border-top: 1px solid var(--rule);
-    padding-top: 1.8em;
+  .mailbox .byte { color: #475569; font-weight: 500; }
+  .mailbox .addr {
+    position: absolute; bottom: -22px; left: 0; right: 0; text-align: center;
+    font-size: 9px; color: #94A3B8; letter-spacing: 0.06em;
   }
-  #s8 .split h3 { margin-bottom: 0.6em; font-size: 11px; letter-spacing: 0.18em; text-transform: uppercase; font-family: 'JetBrains Mono', monospace; font-weight: 500; }
-  #s8 .split.cluster .ai h3 { color: var(--ink-mute); }
-  #s8 .split.cluster .me h3 { color: var(--amber); }
-  #s8 .split ul { list-style: none; display: grid; gap: 6px; }
-  #s8 .split li { font-size: 15px; color: var(--ink-dim); line-height: 1.45; }
-  #s8 .next {
-    margin-top: 1.6em;
+  .mailbox.hit { background: #D85416; border-color: #D85416; }
+  .mailbox.hit .byte { color: #FFFFFF; font-weight: 700; }
+  .mailbox.hit .addr { color: #D85416; font-weight: 700; }
+  .mailbox.hit::before {
+    content: '↓'; position: absolute; top: -22px; left: 50%; transform: translateX(-50%);
+    color: #D85416; font-weight: 700; font-size: 14px;
   }
-  #s8 .takeaway {
-    margin-top: 2em;
-    border-top: 1px solid var(--rule);
-    padding-top: 1.2em;
-    font-family: 'Fraunces', serif;
-    font-variation-settings: 'opsz' 96, 'wght' 400, 'SOFT' 70;
-    font-style: italic;
-    font-size: clamp(22px, 2vw, 32px);
-    line-height: 1.2;
-    color: var(--ink);
+
+  /* console */
+  .console {
+    background: #0F172A; color: #FAFAF6; padding: 22px 26px; border-radius: 6px;
+    font-family: 'JetBrains Mono', monospace; font-size: 14px; line-height: 1.7;
   }
-  #s8 .takeaway::before {
-    content: '⌗ ';
-    color: var(--amber);
-    font-family: 'JetBrains Mono', monospace;
-    font-style: normal;
+  .console .ok { color: #6EE7B7; }
+  .console .bad { color: #FCA5A5; font-weight: 700; }
+  .console .meta { color: #64748B; }
+
+  /* CPU + RAM scene */
+  .computer-scene {
+    width: 100%; max-width: 540px; aspect-ratio: 1.4 / 1;
+    margin: 0 auto;
   }
-  #s8 .demo-frame {
-    border: 1px solid var(--rule);
-    border-radius: 6px;
-    aspect-ratio: 16 / 10;
-    background: var(--bg-2);
-    position: relative;
-    overflow: hidden;
-    display: flex;
-    align-items: center;
-    justify-content: center;
+
+  /* chain step */
+  .chain { display: flex; flex-direction: column; gap: 12px; max-width: 460px; }
+  .chain-step {
+    background: #FFFFFF; border: 2px solid #0F172A; padding: 16px 22px;
+    border-radius: 6px; position: relative;
   }
-  #s8 .demo-frame .placeholder {
+  .chain-step.final { border-color: #D85416; background: #FEF3EC; }
+  .chain-step .lbl {
+    font-family: 'JetBrains Mono', monospace; font-size: 10px;
+    letter-spacing: 0.15em; text-transform: uppercase; color: #D85416;
+    margin-bottom: 4px; font-weight: 700;
+  }
+  .chain-step .val { font-family: 'Fraunces', serif; font-variation-settings: 'opsz' 36, 'wght' 500; font-size: 19px; color: #0F172A; }
+  .chain-step.final .val { color: #7C2D0E; }
+  .chain-arrow {
+    font-family: 'JetBrains Mono', monospace; color: #D85416; font-size: 12px; font-weight: 700;
     text-align: center;
-    color: var(--ink-mute);
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 11px;
-    letter-spacing: 0.15em;
-    text-transform: uppercase;
-    line-height: 2;
-  }
-  #s8 .demo-frame .placeholder .key {
-    display: inline-block;
-    padding: 2px 7px;
-    border: 1px solid var(--amber);
-    color: var(--amber);
-    border-radius: 3px;
-    margin: 0 4px;
   }
 
-  /* navigation hint */
-  .nav-hint {
-    position: fixed;
-    bottom: 14px;
-    left: 50%;
-    transform: translateX(-50%);
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 9px;
-    color: var(--ink-mute);
-    letter-spacing: 0.25em;
-    text-transform: uppercase;
-    pointer-events: none;
-    opacity: 0.5;
-    z-index: 100;
+  /* AI split */
+  .ai-split { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
+  .ai-split .col h3 {
+    font-family: 'JetBrains Mono', monospace; font-size: 11px;
+    letter-spacing: 0.18em; text-transform: uppercase; margin-bottom: 12px; font-weight: 700;
   }
-  .nav-hint kbd {
-    display: inline-block;
-    padding: 1px 6px;
-    border: 1px solid var(--rule);
-    border-radius: 3px;
-    color: var(--amber);
-    margin: 0 3px;
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 9px;
+  .ai-split .ai h3 { color: #94A3B8; }
+  .ai-split .me h3 { color: #D85416; }
+  .ai-split ul { list-style: none; display: grid; gap: 8px; }
+  .ai-split li {
+    font-size: 15px; color: #475569; line-height: 1.45; padding-left: 18px; position: relative;
+  }
+  .ai-split li::before { content: '·'; position: absolute; left: 4px; color: #D85416; font-weight: 700; }
+
+  /* stats */
+  .stats-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+  .stat { padding: 16px 18px; border-left: 3px solid #D85416; background: #FEF3EC; border-radius: 0 4px 4px 0; }
+  .stat .lbl {
+    font-family: 'JetBrains Mono', monospace; font-size: 10px;
+    letter-spacing: 0.15em; text-transform: uppercase; color: #7C2D0E; margin-bottom: 4px; font-weight: 600;
+  }
+  .stat .val { font-family: 'Fraunces', serif; font-variation-settings: 'opsz' 36, 'wght' 600; font-size: 26px; color: #0F172A; }
+
+  /* demo frame */
+  .demo-frame {
+    border: 2px solid #0F172A; border-radius: 8px; aspect-ratio: 16 / 10;
+    background: #FFFFFF; position: relative; overflow: hidden;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .demo-frame .placeholder {
+    text-align: center; color: #94A3B8;
+    font-family: 'JetBrains Mono', monospace; font-size: 11px;
+    letter-spacing: 0.15em; text-transform: uppercase; line-height: 2;
+  }
+  .demo-frame .placeholder .key {
+    display: inline-block; padding: 2px 7px; border: 1px solid #D85416;
+    color: #D85416; border-radius: 3px; margin: 0 4px; font-weight: 700;
   }
 
-  /* slide-in animations */
-  .slide:not(.active) .content > * { opacity: 0; }
-  .slide.active .content > * {
-    animation: rise 700ms cubic-bezier(.2,.7,.2,1) both;
-  }
-  .slide.active .content > *:nth-child(1) { animation-delay: 100ms; }
-  .slide.active .content > *:nth-child(2) { animation-delay: 200ms; }
-  .slide.active .content > *:nth-child(3) { animation-delay: 280ms; }
-  .slide.active .content > *:nth-child(4) { animation-delay: 360ms; }
-  .slide.active .content > *:nth-child(5) { animation-delay: 440ms; }
-  .slide.active .content > *:nth-child(6) { animation-delay: 520ms; }
-  @keyframes rise {
-    from { opacity: 0; transform: translateY(14px); }
-    to   { opacity: 1; transform: translateY(0); }
+  /* takeaway */
+  .takeaway {
+    padding-left: 22px; border-left: 4px solid #D85416;
+    font-family: 'Fraunces', serif; font-variation-settings: 'opsz' 96, 'wght' 400, 'SOFT' 50;
+    font-style: italic; line-height: 1.3; color: #0F172A;
   }
 
-  /* deck overview */
-  body.overview .stage .deck {
-    transform: none !important;
-    flex-wrap: wrap;
-    gap: 12px;
-    padding: 5vh 4vw;
-    overflow-y: auto;
-    height: 100vh;
-    align-content: flex-start;
-  }
-  body.overview .slide {
-    flex: 0 0 calc(25% - 12px);
-    height: calc(50vh - 50px);
-    padding: 1.6vh 1.4vw;
-    transform: scale(1);
-    cursor: pointer;
-    border: 1px solid var(--rule);
-    border-radius: 4px;
-    overflow: hidden;
-  }
-  body.overview .slide:hover { border-color: var(--amber); }
-  body.overview .slide * { font-size: 7px !important; }
-  body.overview .slide h1 { font-size: 22px !important; line-height: 1 !important; }
-  body.overview .slide h2 { font-size: 14px !important; line-height: 1 !important; }
-  body.overview .slide .slide-no { font-size: 60px !important; }
-  body.overview .nav-hint { display: none; }
-
-  /* fine print */
-  .fineprint {
-    position: fixed;
-    top: 16px;
-    right: 24px;
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 9px;
-    letter-spacing: 0.2em;
-    text-transform: uppercase;
-    color: var(--ink-mute);
-    z-index: 100;
-  }
-  .fineprint span { color: var(--amber); }
+  /* layouts */
+  .grow { flex: 1; display: flex; flex-direction: column; }
 </style>
 </head>
 <body>
 
-<div class="fineprint">AP CSP · Independent Project · <span>Looking Inside a Running Game</span></div>
+<div class="corner"><b>Looking inside a running game</b> · Preston Lukens · W4</div>
 
 <div class="stage">
 <div class="deck" id="deck">
 
-  <!-- ─────────── SLIDE 1 — TITLE ─────────── -->
-  <article class="slide active" id="s1" data-i="1">
-    <header class="chrome-top">
-      <span><span class="lbl">file</span> · slide_01_title.html</span>
-      <span>01 / 08</span>
-    </header>
-    <div class="content title-block">
-      <h1>Looking inside<br>a running <span class="amber">game</span>.</h1>
-      <p class="subtitle">
-        Memory, offsets, matrices, and the strange experience of writing
-        a program that watches another program think. A field report from
-        four class periods spent inside <em>AssaultCube</em>.
+  <!-- ───── 1: TITLE ───── -->
+  <article class="slide active" data-i="1">
+    <div class="grow flex items-center justify-center text-center">
+      <div class="space-y-8">
+        <div class="step reveal justify-center"><span class="dot"></span><span>AP CSP · Independent project · Option B</span></div>
+        <h1 class="display reveal" style="font-size: clamp(56px, 9vw, 144px); font-weight: 600; line-height: 0.95;">
+          Looking inside<br>a running <em>game</em>.
+        </h1>
+        <p class="reveal text-slate-600 max-w-2xl mx-auto" style="font-size: clamp(20px, 1.7vw, 26px); line-height: 1.5;">
+          How I taught one program to read another program's mind —
+          and built a working tool while learning <em>how computers actually think</em>.
+        </p>
+        <div class="reveal flex items-center justify-center gap-8 text-slate-400 font-mono text-xs tracking-widest uppercase">
+          <span>Preston Lukens</span>
+          <span class="text-accent">·</span>
+          <span>Period W4</span>
+          <span class="text-accent">·</span>
+          <span>4 class days</span>
+        </div>
+      </div>
+    </div>
+  </article>
+
+  <!-- ───── 2: WHAT MAKES A COMPUTER RUN ───── -->
+  <article class="slide" data-i="2">
+    <div class="step reveal"><span class="dot"></span><span class="num">Quick foundation</span><span>·</span><span>Step 1 of 5</span></div>
+    <div class="grow grid grid-cols-2 gap-16 items-center mt-4">
+      <div class="space-y-6 reveal">
+        <h2 class="display" style="font-size: clamp(40px, 5.5vw, 80px); font-weight: 500; line-height: 1; letter-spacing: -0.02em;">
+          A computer runs<br>on <em>two things</em>.
+        </h2>
+        <div class="space-y-5 text-lg text-slate-600 leading-relaxed">
+          <p><strong class="text-ink">The CPU</strong> is the worker. It reads instructions and does math, billions of times per second. But it can only hold a tiny amount of data at once.</p>
+          <p><strong class="text-ink">The RAM</strong> is the workspace. A huge area where the CPU can quickly read and write data. Every running program lives here while it's running.</p>
+        </div>
+      </div>
+      <div class="reveal">
+        <svg viewBox="0 0 400 280" class="w-full h-auto">
+          <!-- CPU -->
+          <g>
+            <rect x="40" y="80" width="120" height="120" rx="10" fill="#0F172A" stroke="#0F172A" stroke-width="2"/>
+            <text x="100" y="135" text-anchor="middle" font-family="Inter" font-size="22" font-weight="700" fill="#FAFAF6">CPU</text>
+            <text x="100" y="158" text-anchor="middle" font-family="Inter" font-size="10" fill="#94A3B8" letter-spacing="1">THE BRAIN</text>
+            <!-- pins -->
+            <g fill="#0F172A">
+              <rect x="40" y="60" width="6" height="20"/><rect x="60" y="60" width="6" height="20"/>
+              <rect x="80" y="60" width="6" height="20"/><rect x="100" y="60" width="6" height="20"/>
+              <rect x="120" y="60" width="6" height="20"/><rect x="140" y="60" width="6" height="20"/>
+            </g>
+            <g fill="#0F172A">
+              <rect x="40" y="200" width="6" height="20"/><rect x="60" y="200" width="6" height="20"/>
+              <rect x="80" y="200" width="6" height="20"/><rect x="100" y="200" width="6" height="20"/>
+              <rect x="120" y="200" width="6" height="20"/><rect x="140" y="200" width="6" height="20"/>
+            </g>
+          </g>
+          <!-- bus -->
+          <g stroke="#D85416" stroke-width="3" fill="none">
+            <line x1="160" y1="140" x2="240" y2="140"/>
+          </g>
+          <polygon points="240,140 232,135 232,145" fill="#D85416"/>
+          <text x="200" y="130" text-anchor="middle" font-family="JetBrains Mono" font-size="9" fill="#D85416" font-weight="700" letter-spacing="1">READS / WRITES</text>
+          <!-- RAM -->
+          <g>
+            <rect x="240" y="60" width="120" height="160" rx="6" fill="#FFFFFF" stroke="#0F172A" stroke-width="2"/>
+            <text x="300" y="90" text-anchor="middle" font-family="Inter" font-size="22" font-weight="700" fill="#0F172A">RAM</text>
+            <text x="300" y="108" text-anchor="middle" font-family="Inter" font-size="9" fill="#94A3B8" letter-spacing="1">THE NOTEBOOK</text>
+            <!-- memory cells -->
+            <g font-family="JetBrains Mono" font-size="9" fill="#475569">
+              <rect x="255" y="120" width="90" height="14" fill="#F1F5F9"/>
+              <text x="262" y="131">8F A0 1C 33</text>
+              <rect x="255" y="138" width="90" height="14" fill="#F1F5F9"/>
+              <text x="262" y="149">42 09 88 7E</text>
+              <rect x="255" y="156" width="90" height="14" fill="#FEF3EC"/>
+              <text x="262" y="167" fill="#D85416" font-weight="700">your data</text>
+              <rect x="255" y="174" width="90" height="14" fill="#F1F5F9"/>
+              <text x="262" y="185">11 FF AA 02</text>
+              <rect x="255" y="192" width="90" height="14" fill="#F1F5F9"/>
+              <text x="262" y="203">CC 5D 90 EE</text>
+            </g>
+          </g>
+        </svg>
+      </div>
+    </div>
+  </article>
+
+  <!-- ───── 3: WHEN PROGRAMS RUN ───── -->
+  <article class="slide" data-i="3">
+    <div class="step reveal"><span class="dot"></span><span class="num">Step 2</span><span>·</span><span>Where do programs live?</span></div>
+    <div class="grow grid grid-cols-2 gap-16 items-center mt-4">
+      <div class="space-y-6 reveal">
+        <h2 class="display" style="font-size: clamp(40px, 5.5vw, 80px); font-weight: 500; line-height: 1; letter-spacing: -0.02em;">
+          Every program<br>gets its <em>own region</em><br>of RAM.
+        </h2>
+        <p class="text-lg text-slate-600 leading-relaxed">
+          When you launch Chrome, it gets a region. When you launch Spotify, another region. When you launch AssaultCube, another. The OS hands each program its own private workspace.
+        </p>
+        <p class="text-lg text-slate-600 leading-relaxed">
+          This is called the program's <strong class="text-ink">process memory</strong>.
+        </p>
+      </div>
+      <div class="reveal">
+        <svg viewBox="0 0 400 280" class="w-full h-auto">
+          <!-- RAM container -->
+          <rect x="20" y="30" width="360" height="220" rx="8" fill="#FFFFFF" stroke="#0F172A" stroke-width="2"/>
+          <text x="200" y="22" text-anchor="middle" font-family="JetBrains Mono" font-size="10" fill="#94A3B8" letter-spacing="2">YOUR RAM (16 GB)</text>
+          <!-- partitions -->
+          <g font-family="Inter" font-weight="600">
+            <rect x="35" y="55" width="100" height="60" fill="#F1F5F9" stroke="#94A3B8" stroke-width="1" rx="4"/>
+            <text x="85" y="80" text-anchor="middle" font-size="14" fill="#0F172A">Chrome</text>
+            <text x="85" y="98" text-anchor="middle" font-family="JetBrains Mono" font-size="9" fill="#94A3B8">2.4 GB</text>
+
+            <rect x="150" y="55" width="100" height="60" fill="#F1F5F9" stroke="#94A3B8" stroke-width="1" rx="4"/>
+            <text x="200" y="80" text-anchor="middle" font-size="14" fill="#0F172A">Spotify</text>
+            <text x="200" y="98" text-anchor="middle" font-family="JetBrains Mono" font-size="9" fill="#94A3B8">410 MB</text>
+
+            <rect x="265" y="55" width="100" height="60" fill="#FEF3EC" stroke="#D85416" stroke-width="2" rx="4"/>
+            <text x="315" y="80" text-anchor="middle" font-size="14" fill="#D85416">AssaultCube</text>
+            <text x="315" y="98" text-anchor="middle" font-family="JetBrains Mono" font-size="9" fill="#D85416">340 MB</text>
+
+            <rect x="35" y="135" width="100" height="60" fill="#F1F5F9" stroke="#94A3B8" stroke-width="1" rx="4"/>
+            <text x="85" y="160" text-anchor="middle" font-size="14" fill="#0F172A">Discord</text>
+            <text x="85" y="178" text-anchor="middle" font-family="JetBrains Mono" font-size="9" fill="#94A3B8">680 MB</text>
+
+            <rect x="150" y="135" width="100" height="60" fill="#F1F5F9" stroke="#94A3B8" stroke-width="1" rx="4"/>
+            <text x="200" y="160" text-anchor="middle" font-size="14" fill="#0F172A">VS Code</text>
+            <text x="200" y="178" text-anchor="middle" font-family="JetBrains Mono" font-size="9" fill="#94A3B8">520 MB</text>
+
+            <rect x="265" y="135" width="100" height="60" fill="#F1F5F9" stroke="#94A3B8" stroke-width="1" rx="4"/>
+            <text x="315" y="160" text-anchor="middle" font-size="14" fill="#0F172A">Windows</text>
+            <text x="315" y="178" text-anchor="middle" font-family="JetBrains Mono" font-size="9" fill="#94A3B8">1.1 GB</text>
+
+            <rect x="35" y="215" width="330" height="22" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1" rx="3"/>
+            <text x="200" y="230" text-anchor="middle" font-family="JetBrains Mono" font-size="9" fill="#94A3B8" letter-spacing="1">··· free ···</text>
+          </g>
+        </svg>
+      </div>
+    </div>
+  </article>
+
+  <!-- ───── 4: PRIVACY ───── -->
+  <article class="slide" data-i="4">
+    <div class="step reveal"><span class="dot"></span><span class="num">Step 3</span><span>·</span><span>Each program's memory is private.</span></div>
+    <div class="grow flex flex-col items-center justify-center text-center space-y-12">
+      <h2 class="display reveal max-w-3xl" style="font-size: clamp(40px, 5.5vw, 80px); font-weight: 500; line-height: 1; letter-spacing: -0.02em;">
+        Normally, <em>nobody can peek</em><br>at another program.
+      </h2>
+      <div class="reveal flex items-center gap-10">
+        <div class="bg-white border-2 border-ink rounded-lg p-7 text-center min-w-[200px]">
+          <div class="text-5xl mb-2">🌐</div>
+          <div class="display-med text-xl">Chrome</div>
+          <div class="text-accent font-mono text-xs font-bold tracking-widest mt-2">🔒 LOCKED</div>
+        </div>
+        <div class="display text-4xl text-accent">×</div>
+        <div class="bg-white border-2 border-ink rounded-lg p-7 text-center min-w-[200px]">
+          <div class="text-5xl mb-2">🎮</div>
+          <div class="display-med text-xl">AssaultCube</div>
+          <div class="text-accent font-mono text-xs font-bold tracking-widest mt-2">🔒 LOCKED</div>
+        </div>
+      </div>
+      <p class="reveal text-lg text-slate-600 max-w-2xl">
+        The OS walls every program off from every other one. Without permission, Chrome <em>cannot</em> read AssaultCube's variables. AssaultCube cannot read Discord's. Security 101.
       </p>
-      <div class="credit">
-        <div><div>Author</div><b>Preston Lukens</b></div>
-        <div><div>Period</div><b>W4</b></div>
-        <div><div>Project</div><b>AP CSP — Option B</b></div>
-        <div><div>Class days</div><b>4</b></div>
-      </div>
     </div>
-    <footer class="chrome-bottom">
-      <span>0E1116</span>
-      <div class="hexstrip"><div class="progress"></div></div>
-      <span>END · 08</span>
-    </footer>
   </article>
 
-  <!-- ─────────── SLIDE 2 — THE QUESTION ─────────── -->
-  <article class="slide" id="s2" data-i="2">
-    <header class="chrome-top">
-      <span><span class="lbl">02</span> · the question</span>
-      <span>02 / 08</span>
-    </header>
-    <div class="content">
-      <div class="quote-side">
-        <h3>The question I started with</h3>
-        <div class="pull-quote">How does one program look inside another running program?</div>
-      </div>
-      <div class="examples">
-        <h3>Things that already do this</h3>
-        <ul class="bare">
-          <li><span class="tag">01</span>Cheat Engine</li>
-          <li><span class="tag">02</span>Debuggers (your IDE uses one)</li>
-          <li><span class="tag">03</span>Anti-cheat software</li>
-          <li><span class="tag">04</span>Screen recorders &amp; profilers</li>
-        </ul>
-      </div>
-      <div class="closing">I didn't want to read about it. I wanted to build one.</div>
-    </div>
-    <footer class="chrome-bottom">
-      <span>0E1116</span>
-      <div class="hexstrip"><div class="progress"></div></div>
-      <span>END · 08</span>
-    </footer>
-  </article>
-
-  <!-- ─────────── SLIDE 3 — HOW MEMORY WORKS ─────────── -->
-  <article class="slide" id="s3" data-i="3">
-    <header class="chrome-top">
-      <span><span class="lbl">03</span> · the foundation</span>
-      <span>03 / 08</span>
-    </header>
-    <span class="slide-no" style="bottom: -4vh; right: 1vw;">03</span>
-    <div class="content">
-      <div class="words">
-        <h2>How memory<br>actually works.</h2>
-        <p class="lede">
-          Every running program has its own private notebook — its
-          own memory, full of variables, structs, pointers. Normally
-          you can't read someone else's notebook.
-        </p>
-        <p class="lede">
-          But the operating system is like a <em>librarian</em>. If you
-          have the right ID badge (admin permission), it will hand
-          you another program's notebook so you can read it — or
-          even rewrite a page.
-        </p>
-        <div class="funcs">
-          <div class="fn"><span class="name">OpenProcess()</span><span class="arrow">→</span><span class="what">get the key</span></div>
-          <div class="fn"><span class="name">ReadProcessMemory()</span><span class="arrow">→</span><span class="what">look at a page</span></div>
-          <div class="fn"><span class="name">WriteProcessMemory()</span><span class="arrow">→</span><span class="what">change what's written</span></div>
+  <!-- ───── 5: BUT YOU CAN GET A KEY ───── -->
+  <article class="slide" data-i="5">
+    <div class="step reveal"><span class="dot"></span><span class="num">Step 4</span><span>·</span><span>Unless you ask the OS nicely.</span></div>
+    <div class="grow flex flex-col items-center justify-center text-center space-y-10">
+      <h2 class="display reveal" style="font-size: clamp(40px, 5.5vw, 80px); font-weight: 500; line-height: 1; letter-spacing: -0.02em;">
+        Windows will <em>hand you a key</em>.
+      </h2>
+      <div class="reveal grid grid-cols-[1fr_auto_1fr] items-center gap-12 max-w-4xl">
+        <div class="bg-accent2 border-2 border-accent rounded-lg p-7 text-center">
+          <div class="font-mono text-[10px] tracking-widest text-accent font-bold mb-2">MY PROGRAM</div>
+          <div class="display-med text-xl text-accent3">ac-esp.exe</div>
+        </div>
+        <div class="text-center">
+          <svg viewBox="0 0 90 60" class="w-20 h-14 mx-auto">
+            <circle cx="22" cy="30" r="13" fill="none" stroke="#D85416" stroke-width="3"/>
+            <rect x="35" y="27" width="35" height="6" fill="#D85416"/>
+            <rect x="62" y="27" width="4" height="12" fill="#D85416"/>
+            <rect x="68" y="27" width="4" height="10" fill="#D85416"/>
+          </svg>
+          <div class="font-mono text-xs font-bold tracking-widest text-accent">OpenProcess()</div>
+        </div>
+        <div class="bg-white border-2 border-ink rounded-lg p-7 text-center">
+          <div class="font-mono text-[10px] tracking-widest text-slate-400 font-bold mb-2">TARGET</div>
+          <div class="display-med text-xl">ac_client.exe</div>
         </div>
       </div>
-      <div class="diagram">
-        <div class="box attacker">
-          <div class="label-tag">attacker · my program</div>
-          <div class="pid">PID 4112</div>
-          <div class="pname">ac-esp.exe</div>
-          <div class="pdesc">Calls OpenProcess to get a handle, then reads and writes the game's memory.</div>
+      <div class="reveal grid grid-cols-3 gap-6 max-w-4xl w-full">
+        <div class="border-l-4 border-accent pl-5">
+          <div class="font-mono text-accent font-bold text-base mb-1">OpenProcess()</div>
+          <div class="text-sm text-slate-600">get the key</div>
         </div>
-        <div class="arrow-row">
-          <span>OpenProcess</span>
-          <div class="line"></div>
-          <span>ReadProcessMemory</span>
+        <div class="border-l-4 border-accent pl-5">
+          <div class="font-mono text-accent font-bold text-base mb-1">ReadProcessMemory()</div>
+          <div class="text-sm text-slate-600">read a page</div>
         </div>
-        <div class="box proc">
-          <div class="label-tag">target · the game</div>
-          <div class="pid">PID 32396</div>
-          <div class="pname">ac_client.exe</div>
-          <div class="pdesc">Has no idea it's being watched. Its private memory is now an open notebook.</div>
-          <div class="hexdump">
-            <span class="addr">00 58 AC 00</span>  <span class="hl">8D 26 80 00</span>  &nbsp; 00 00 00 00<br>
-            <span class="addr">00 58 AC 04</span>  64 00 00 00  &nbsp; <span class="hl">01 00 00 00</span><br>
-            <span class="addr">00 58 AC 08</span>  00 00 00 00  &nbsp; 00 00 00 00
-          </div>
+        <div class="border-l-4 border-accent pl-5">
+          <div class="font-mono text-accent font-bold text-base mb-1">WriteProcessMemory()</div>
+          <div class="text-sm text-slate-600">change what's written</div>
         </div>
       </div>
     </div>
-    <footer class="chrome-bottom">
-      <span>0E1116</span>
-      <div class="hexstrip"><div class="progress"></div></div>
-      <span>END · 08</span>
-    </footer>
   </article>
 
-  <!-- ─────────── SLIDE 4 — WHY AC ─────────── -->
-  <article class="slide" id="s4" data-i="4">
-    <header class="chrome-top">
-      <span><span class="lbl">04</span> · target selection</span>
-      <span>04 / 08</span>
-    </header>
-    <span class="slide-no" style="top: 6vh; left: 4vw;">04</span>
-    <div class="content">
-      <h2>Why <em>AssaultCube?</em></h2>
-      <div class="cards">
-        <div class="card">
-          <div class="num">01</div>
-          <h3>Open source</h3>
-          <p>The game's full source code is on GitHub. Every offset I "discover" I can verify against the actual code — like having the answer key.</p>
-        </div>
-        <div class="card">
-          <div class="num">02</div>
-          <h3>No anti-cheat</h3>
-          <p>Nothing is trying to detect or stop me. It's literally the community-standard target used by university courses, YouTube tutorials, and CTFs.</p>
-        </div>
-        <div class="card">
-          <div class="num">03</div>
-          <h3>Bots only</h3>
-          <p>Single-player against AI bots in my own match. No human players are affected. Same ethical framing as practicing on a paper target.</p>
+  <!-- ───── 6: TRANSITION SLIDE — "now I'll apply this" ───── -->
+  <article class="slide" data-i="6">
+    <div class="step reveal"><span class="dot"></span><span>Halftime</span></div>
+    <div class="grow flex flex-col items-center justify-center text-center space-y-10">
+      <div class="reveal space-y-8 max-w-3xl">
+        <p class="font-mono text-xs tracking-widest text-slate-400 uppercase">You now know how programs use RAM.</p>
+        <h2 class="display" style="font-size: clamp(46px, 6.5vw, 100px); font-weight: 500; line-height: 1; letter-spacing: -0.025em;">
+          So here's what I did<br>with that <em>knowledge</em>.
+        </h2>
+        <p class="text-2xl text-slate-600 leading-relaxed">
+          I wrote a program that attaches to <em>AssaultCube</em>, reads its private memory, and uses what's in there to draw an overlay on top of the game in real time.
+        </p>
+      </div>
+      <div class="reveal">
+        <div class="i-used max-w-2xl text-center" style="margin: 0;">
+          <span><b>The rest of this talk →</b>watch me apply each idea you just learned to a real working tool.</span>
         </div>
       </div>
-      <p class="footer-note">
-        The skills here — memory analysis, binary reverse engineering, process inspection —
-        are real cybersecurity skills used in vulnerability research, malware analysis,
-        and defensive tooling. AssaultCube is just the practice range.
-      </p>
     </div>
-    <footer class="chrome-bottom">
-      <span>0E1116</span>
-      <div class="hexstrip"><div class="progress"></div></div>
-      <span>END · 08</span>
-    </footer>
   </article>
 
-  <!-- ─────────── SLIDE 5 — OFFSETS (INTERACTIVE) ─────────── -->
-  <article class="slide" id="s5" data-i="5">
-    <header class="chrome-top">
-      <span><span class="lbl">05</span> · concept · offsets</span>
-      <span>05 / 08</span>
-    </header>
-    <span class="slide-no" style="bottom: -6vh; left: 2vw;">05</span>
-    <div class="content">
-      <div class="words">
-        <h2>What's an<br><em>offset?</em></h2>
-        <p>
-          An offset is just <strong>how far something is from a starting point</strong>.
-          The game's exact memory address changes every launch — but the local player's
-          location is always the same distance from where AssaultCube starts.
-        </p>
-        <p class="analogy">
-          Like saying "the milk is on shelf 3" — works at every Walmart even though
-          each store is at a different street address.
+  <!-- ───── 7: MEMORY IS BYTES ───── -->
+  <article class="slide" data-i="7">
+    <div class="step reveal"><span class="dot"></span><span class="num">Applied · Step 1</span><span>·</span><span>Memory is a list of bytes.</span></div>
+    <div class="grow flex flex-col justify-center space-y-12">
+      <div class="reveal space-y-4 max-w-3xl">
+        <h2 class="display" style="font-size: clamp(36px, 4.5vw, 64px); font-weight: 500; line-height: 1.05; letter-spacing: -0.02em;">
+          Imagine <em>billions of mailboxes</em>, each with an address.
+        </h2>
+        <p class="text-lg text-slate-600 leading-relaxed max-w-2xl">
+          AssaultCube's memory is one of these long rows. The "local player" object lives in <em>one specific mailbox</em>. I just need to find which one.
         </p>
       </div>
-      <div class="interactive-pane">
-        <div class="pane-tag">interactive · drag the slider</div>
-        <div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: var(--ink-mute); letter-spacing: 0.12em; text-transform: uppercase; margin-bottom: 2px;">AssaultCube process memory</div>
+      <div class="reveal">
+        <div class="mailboxes">
+          <div class="mailbox"><span class="byte">00</span><span class="addr">0x400000</span></div>
+          <div class="mailbox"><span class="byte">90</span><span class="addr">0x400001</span></div>
+          <div class="mailbox"><span class="byte">8B</span><span class="addr">0x400002</span></div>
+          <div class="mailbox"><span class="byte">FF</span><span class="addr">0x400003</span></div>
+          <div class="mailbox"><span class="byte">··</span><span class="addr">···</span></div>
+          <div class="mailbox"><span class="byte">A0</span><span class="addr">···</span></div>
+          <div class="mailbox hit"><span class="byte">??</span><span class="addr">LOCAL_PLAYER</span></div>
+          <div class="mailbox"><span class="byte">2C</span><span class="addr">···</span></div>
+          <div class="mailbox"><span class="byte">··</span><span class="addr">···</span></div>
+          <div class="mailbox"><span class="byte">DE</span><span class="addr">···</span></div>
+          <div class="mailbox"><span class="byte">7F</span><span class="addr">···</span></div>
+          <div class="mailbox"><span class="byte">00</span><span class="addr">0x5FFFFF</span></div>
+        </div>
+        <p class="reveal text-center mt-12 text-slate-600 italic max-w-2xl mx-auto" style="font-family: 'Fraunces', serif; font-variation-settings: 'opsz' 36, 'wght' 400, 'SOFT' 50; font-size: 22px;">
+          But which one?<br><span class="text-base text-slate-400 not-italic font-mono tracking-widest">→ THE ADDRESS CHANGES EVERY LAUNCH (THANKS, ASLR)</span>
+        </p>
+      </div>
+    </div>
+  </article>
+
+  <!-- ───── 8: OFFSETS INTERACTIVE ───── -->
+  <article class="slide" data-i="8">
+    <div class="step reveal"><span class="dot"></span><span class="num">Applied · Step 2</span><span>·</span><span>The trick: store offsets, not addresses.</span></div>
+    <div class="grow grid grid-cols-2 gap-16 items-center mt-4">
+      <div class="space-y-6 reveal">
+        <h2 class="display" style="font-size: clamp(36px, 4.6vw, 64px); font-weight: 500; line-height: 1.05; letter-spacing: -0.02em;">
+          Addresses change.<br><em>Offsets don't.</em>
+        </h2>
+        <p class="text-lg text-slate-600 leading-relaxed">
+          The address where AssaultCube starts in RAM shuffles every launch.
+        </p>
+        <p class="text-lg text-slate-600 leading-relaxed">
+          But the local player is <em>always</em> exactly <strong>0x18AC00</strong> bytes after the start.
+        </p>
+        <p class="text-lg text-slate-600 leading-relaxed">
+          That distance — the <strong class="text-ink">offset</strong> — never changes.
+        </p>
+        <div class="i-used"><span><b>I used this →</b>I save offsets in my code, not addresses. It works every launch.</span></div>
+      </div>
+      <div class="interactive reveal">
+        <div class="font-mono text-[10px] tracking-widest text-slate-400 uppercase font-bold mb-1">AssaultCube's memory</div>
         <div class="mem-bar">
           <div class="offset-band" id="band"></div>
-          <div class="base-marker" id="base-marker" data-label="BASE" style="left: 18%;"></div>
-          <div class="target-marker" id="target-marker" data-label="LOCAL_PLAYER" style="left: 65%;"></div>
+          <div class="base-marker" id="base-marker" data-label="START"></div>
+          <div class="target-marker" id="target-marker" data-label="LOCAL_PLAYER"></div>
           <div class="ruler"><span>0x00400000</span><span>0x00600000</span></div>
         </div>
         <div class="controls">
           <div class="control-row">
-            <div class="ctrl-label">Base address</div>
+            <div class="ctrl-label">Start address</div>
             <input type="range" id="base-slider" min="0" max="35" value="3" />
             <div class="ctrl-value" id="base-val">0x00430000</div>
           </div>
         </div>
         <div class="formula">
-          <span><b id="formula-base">0x00430000</b></span><span>← start of ac_client.exe</span>
-          <span class="plus">+ 0x0018AC00</span><span>← OFFSET (fixed forever)</span>
-          <span class="res" id="formula-result">= 0x005BAC00</span><span>← address of LOCAL_PLAYER pointer</span>
+          <span><b id="formula-base">0x00430000</b></span><span>← where AC starts (changes)</span>
+          <span class="text-slate-400">+ 0x0018AC00</span><span>← the offset (fixed forever)</span>
+          <span class="res" id="formula-result">= 0x005BAC00</span><span>← where the player is</span>
         </div>
       </div>
     </div>
-    <footer class="chrome-bottom">
-      <span>0E1116</span>
-      <div class="hexstrip"><div class="progress"></div></div>
-      <span>END · 08</span>
-    </footer>
   </article>
 
-  <!-- ─────────── SLIDE 6 — 3D → 2D ─────────── -->
-  <article class="slide" id="s6" data-i="6">
-    <header class="chrome-top">
-      <span><span class="lbl">06</span> · concept · projection</span>
-      <span>06 / 08</span>
-    </header>
-    <span class="slide-no" style="top: 4vh; right: 4vw;">06</span>
-    <div class="content">
-      <div class="words">
-        <h2>3D world<br>→ 2D screen.</h2>
-        <p>
-          The game lives in 3D space. My monitor is 2D. To draw a box on
-          top of an enemy, I need to know where that enemy appears
-          <em>on my screen</em> — not just where they are in the world.
+  <!-- ───── 9: OFFSET CHAIN ───── -->
+  <article class="slide" data-i="9">
+    <div class="step reveal"><span class="dot"></span><span class="num">Applied · Step 3</span><span>·</span><span>Follow offsets like a treasure map.</span></div>
+    <div class="grow grid grid-cols-2 gap-16 items-center mt-4">
+      <div class="space-y-6 reveal">
+        <h2 class="display" style="font-size: clamp(36px, 4.6vw, 64px); font-weight: 500; line-height: 1.05; letter-spacing: -0.02em;">
+          Each offset<br><em>points to the next.</em>
+        </h2>
+        <p class="text-lg text-slate-600 leading-relaxed">
+          To find an enemy's health, I follow a trail. Four offsets, four ReadProcessMemory calls.
         </p>
-        <ul class="bare">
-          <li><span class="n">i</span>The game stores a <strong>view matrix</strong> — 16 floats that convert 3D coordinates to 2D pixels.</li>
-          <li><span class="n">ii</span>I read the <em>same</em> matrix the game's own renderer uses.</li>
-          <li><span class="n">iii</span>I apply it to each bot's position myself, get the pixel coordinate, draw the box there.</li>
-        </ul>
-        <div class="matrix-mini">
-          <span>clip.x =</span><span>m[0]·x + m[4]·y + m[8]·z + m[12]</span>
-          <span>clip.w =</span><span>m[3]·x + m[7]·y + m[11]·z + m[15]</span>
-          <span>screen.x =</span><span><b>(clip.x / clip.w · 0.5 + 0.5) · width</b></span>
-        </div>
+        <div class="i-used"><span><b>I used this →</b>my program walks chains like this ~10 times per frame, 144 frames per second.</span></div>
       </div>
-      <div class="visual" id="proj-visual">
-        <svg viewBox="0 0 400 300" preserveAspectRatio="xMidYMid meet" id="proj-svg">
-          <defs>
-            <linearGradient id="grid" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stop-color="#2B313F" stop-opacity="0.4"/>
-              <stop offset="100%" stop-color="#2B313F" stop-opacity="0"/>
-            </linearGradient>
-          </defs>
-          <!-- world floor grid (animated) -->
-          <g id="floor"></g>
-          <!-- enemy in world -->
-          <g id="enemy">
-            <circle cx="0" cy="0" r="4" fill="#F2A93B"/>
-            <line x1="0" y1="0" x2="0" y2="-26" stroke="#F2A93B" stroke-width="1.4"/>
-            <circle cx="0" cy="-30" r="5" fill="#F2A93B" stroke="#0E1116" stroke-width="1"/>
+      <div class="chain reveal">
+        <div class="chain-step"><div class="lbl">step 1</div><div class="val">Find where AC starts in RAM</div></div>
+        <div class="chain-arrow">↓ ReadProcessMemory · + 0x18AC00</div>
+        <div class="chain-step"><div class="lbl">step 2</div><div class="val">Get the local player pointer</div></div>
+        <div class="chain-arrow">↓ ReadProcessMemory · + 0xEC</div>
+        <div class="chain-step"><div class="lbl">step 3</div><div class="val">Read the health field</div></div>
+        <div class="chain-arrow">↓ result</div>
+        <div class="chain-step final"><div class="lbl">done</div><div class="val">health = 100 ✓</div></div>
+      </div>
+    </div>
+  </article>
+
+  <!-- ───── 10: NOW I KNOW WHERE BOTS ARE ───── -->
+  <article class="slide" data-i="10">
+    <div class="step reveal"><span class="dot"></span><span class="num">Applied · Step 4</span><span>·</span><span>Result: every bot's 3D position.</span></div>
+    <div class="grow grid grid-cols-2 gap-16 items-center mt-4">
+      <div class="space-y-6 reveal">
+        <h2 class="display" style="font-size: clamp(36px, 4.6vw, 64px); font-weight: 500; line-height: 1.05; letter-spacing: -0.02em;">
+          Every bot's<br>(x, y, z) is now <em>mine.</em>
+        </h2>
+        <p class="text-lg text-slate-600 leading-relaxed">
+          Live, 144 times per second. Names, health, team, position — all flowing from AC's memory into my program.
+        </p>
+        <p class="text-slate-400 italic" style="font-family:'Fraunces', serif; font-variation-settings: 'opsz' 36, 'wght' 400, 'SOFT' 50; font-size: 18px;">
+          But my screen is flat. Now what?
+        </p>
+      </div>
+      <div class="reveal">
+        <svg viewBox="0 0 400 320" class="w-full h-auto">
+          <g opacity="0.4">
+            <line x1="50" y1="240" x2="350" y2="240" stroke="#94A3B8" stroke-width="0.7"/>
+            <line x1="80" y1="200" x2="320" y2="200" stroke="#94A3B8" stroke-width="0.7"/>
+            <line x1="110" y1="160" x2="290" y2="160" stroke="#94A3B8" stroke-width="0.7"/>
+            <line x1="50" y1="240" x2="110" y2="160" stroke="#94A3B8" stroke-width="0.7"/>
+            <line x1="125" y1="240" x2="155" y2="160" stroke="#94A3B8" stroke-width="0.7"/>
+            <line x1="200" y1="240" x2="200" y2="160" stroke="#94A3B8" stroke-width="0.7"/>
+            <line x1="275" y1="240" x2="245" y2="160" stroke="#94A3B8" stroke-width="0.7"/>
+            <line x1="350" y1="240" x2="290" y2="160" stroke="#94A3B8" stroke-width="0.7"/>
           </g>
-          <!-- camera frustum / line of sight -->
-          <g id="frustum" stroke="#6FCF97" stroke-dasharray="2,3" stroke-width="0.6" fill="none" opacity="0.55"></g>
-          <!-- screen projection box -->
-          <g id="proj-box"></g>
-          <!-- screen frame (right side mini) -->
-          <g transform="translate(260, 30)">
-            <rect x="0" y="0" width="120" height="80" fill="none" stroke="#2B313F" stroke-width="0.8"/>
-            <text x="0" y="-6" font-family="JetBrains Mono" font-size="7" fill="#6E7180" letter-spacing="1">YOUR SCREEN (2D)</text>
-            <rect id="screen-box" x="50" y="30" width="14" height="22" stroke="#F2A93B" stroke-width="1.2" fill="none"/>
-            <text id="screen-coord" x="2" y="76" font-family="JetBrains Mono" font-size="6" fill="#F2A93B">x=110 y=58</text>
+          <circle cx="140" cy="190" r="6" fill="#D85416"/>
+          <text x="148" y="186" font-family="JetBrains Mono" font-size="9" fill="#D85416" font-weight="700">Coolbot</text>
+          <circle cx="220" cy="220" r="6" fill="#D85416"/>
+          <text x="228" y="216" font-family="JetBrains Mono" font-size="9" fill="#D85416" font-weight="700">CPLD</text>
+          <circle cx="285" cy="195" r="6" fill="#D85416"/>
+          <text x="293" y="191" font-family="JetBrains Mono" font-size="9" fill="#D85416" font-weight="700">TinCan</text>
+          <circle cx="180" cy="170" r="6" fill="#D85416"/>
+          <text x="188" y="166" font-family="JetBrains Mono" font-size="9" fill="#D85416" font-weight="700">Major</text>
+          <polygon points="200,280 188,298 212,298" fill="#0F172A"/>
+          <text x="200" y="316" text-anchor="middle" font-family="JetBrains Mono" font-size="10" fill="#0F172A" font-weight="700" letter-spacing="2">YOU</text>
+          <g transform="translate(40, 40)">
+            <rect x="0" y="0" width="170" height="60" fill="#FFFFFF" stroke="#0F172A" stroke-width="1.5" rx="3"/>
+            <text x="10" y="18" font-family="JetBrains Mono" font-size="9" fill="#94A3B8" letter-spacing="1">FROM AC'S MEMORY:</text>
+            <text x="10" y="36" font-family="JetBrains Mono" font-size="11" fill="#D85416" font-weight="700">CPLD.pos =</text>
+            <text x="10" y="52" font-family="JetBrains Mono" font-size="11" fill="#0F172A">(191.4, 145.9, 11.5)</text>
           </g>
         </svg>
-        <div class="swatch">live diagram · enemy orbits the camera · projection follows</div>
       </div>
     </div>
-    <footer class="chrome-bottom">
-      <span>0E1116</span>
-      <div class="hexstrip"><div class="progress"></div></div>
-      <span>END · 08</span>
-    </footer>
   </article>
 
-  <!-- ─────────── SLIDE 7 — THE BUG ─────────── -->
-  <article class="slide" id="s7" data-i="7">
-    <header class="chrome-top">
-      <span><span class="lbl">07</span> · the hardest bug</span>
-      <span>07 / 08</span>
-    </header>
-    <span class="slide-no" style="bottom: -6vh; right: 2vw;">07</span>
-    <div class="content">
-      <div class="story">
-        <h2>The bug<br>that took<br><em>an hour</em>.</h2>
-        <p>
-          The program ran. The console said: <strong>"7 enemies found."</strong>
-          The screen showed: <strong>nothing</strong>.
-        </p>
-        <div class="console">
-          <span class="ok">you=unarmed[100] state=0</span>  <span class="meta">// I'm alive</span><br>
-          <span class="ok">enemies=7</span>  <span class="bad">drawn=0</span>  <span class="meta">// none got drawn?</span><br>
-          <span class="meta">enemy: CPLD pos=(191.4, 145.9, 11.5)</span>  <span class="meta">// real coords</span><br>
-          <span class="meta">enemy: TinCan-Sam pos=(191.3, 147.5, 5.8)</span>
+  <!-- ───── 11: 3D → 2D MATRIX EXPLAINED ───── -->
+  <article class="slide" data-i="11">
+    <div class="step reveal"><span class="dot"></span><span class="num">Applied · Step 5</span><span>·</span><span>Going from 3D to 2D.</span></div>
+    <div class="grow flex flex-col justify-center space-y-12">
+      <h2 class="display reveal text-center mx-auto max-w-4xl" style="font-size: clamp(36px, 4.6vw, 64px); font-weight: 500; line-height: 1.05; letter-spacing: -0.02em;">
+        The game already knows<br>how to flatten 3D. I just <em>borrow</em> its math.
+      </h2>
+      <div class="reveal grid grid-cols-[1fr_auto_1fr_auto_1fr] items-center gap-6 max-w-5xl mx-auto w-full">
+        <div class="text-center">
+          <div class="font-mono text-[10px] tracking-widest uppercase text-accent font-bold mb-2">Step 1</div>
+          <div class="border-2 border-ink rounded-lg p-6 bg-white">
+            <div class="display-med text-xl">3D point</div>
+            <div class="font-mono text-sm text-accent mt-2">(191, 145, 11)</div>
+          </div>
         </div>
-        <p style="margin-top: 1.4em;">
-          I stared at my drawing code for an hour. The bug wasn't there. The game stores
-          its 4×4 matrices <strong>column-major</strong>. I was reading them
-          <strong>row-major</strong>. Every projection silently returned garbage.
-        </p>
-        <p class="lesson">Lesson: when output is silently wrong,<br>question your assumptions — not just your code.</p>
+        <div class="display text-4xl text-accent">×</div>
+        <div class="text-center">
+          <div class="font-mono text-[10px] tracking-widest uppercase text-accent font-bold mb-2">Step 2</div>
+          <div class="border-2 border-accent rounded-lg p-6 bg-accent2">
+            <div class="display-med text-xl text-accent3">View matrix</div>
+            <div class="font-mono text-[11px] text-accent3 mt-2">16 numbers from AC's RAM</div>
+          </div>
+        </div>
+        <div class="display text-4xl text-accent">=</div>
+        <div class="text-center">
+          <div class="font-mono text-[10px] tracking-widest uppercase text-accent font-bold mb-2">Result</div>
+          <div class="border-2 border-ink rounded-lg p-6 bg-white">
+            <div class="display-med text-xl">2D pixel</div>
+            <div class="font-mono text-sm text-accent mt-2">(960, 540)</div>
+          </div>
+        </div>
       </div>
-      <div class="interactive-pane">
-        <div class="pane-tag">interactive · click to switch interpretation</div>
+      <p class="reveal text-center text-lg text-slate-600 max-w-3xl mx-auto leading-relaxed">
+        I read the same view matrix the game's own renderer uses. Apply it to each bot. Out comes the exact pixel where they'd appear on screen. My boxes line up perfectly.
+      </p>
+    </div>
+  </article>
+
+  <!-- ───── 12: LIVE PROJECTION INTERACTIVE ───── -->
+  <article class="slide" data-i="12">
+    <div class="step reveal"><span class="dot"></span><span class="num">Applied · Step 6</span><span>·</span><span>Watch it work.</span></div>
+    <div class="grow grid grid-cols-2 gap-16 items-center mt-4">
+      <div class="space-y-6 reveal">
+        <h2 class="display" style="font-size: clamp(36px, 4.6vw, 64px); font-weight: 500; line-height: 1.05; letter-spacing: -0.02em;">
+          Live:<br>3D world →<br><em>2D box.</em>
+        </h2>
+        <p class="text-lg text-slate-600 leading-relaxed">
+          The orange figure on the left orbits the camera in 3D space.
+        </p>
+        <p class="text-lg text-slate-600 leading-relaxed">
+          The little box on the right tracks <em>exactly</em> where they'd appear on screen — same math my ESP runs at 144 Hz.
+        </p>
+        <div class="i-used"><span><b>This is the ESP →</b>multiply by 144 frames per second and add an overlay window. Done.</span></div>
+      </div>
+      <div class="interactive reveal" style="padding: 24px;">
+        <svg viewBox="0 0 400 320" class="w-full" id="proj-svg" style="aspect-ratio: 5/4;">
+          <g id="floor"></g>
+          <g id="enemy">
+            <circle cx="0" cy="0" r="5" fill="#D85416"/>
+            <line x1="0" y1="0" x2="0" y2="-28" stroke="#D85416" stroke-width="1.8"/>
+            <circle cx="0" cy="-32" r="6" fill="#D85416" stroke="#FAFAF6" stroke-width="1.5"/>
+          </g>
+          <g id="frustum" stroke="#0F172A" stroke-dasharray="2,3" stroke-width="0.8" fill="none" opacity="0.5"></g>
+          <g transform="translate(255, 35)">
+            <rect x="0" y="0" width="130" height="90" fill="#FFFFFF" stroke="#0F172A" stroke-width="1.5" rx="2"/>
+            <text x="0" y="-6" font-family="JetBrains Mono" font-size="8" fill="#94A3B8" letter-spacing="1">YOUR SCREEN</text>
+            <rect id="screen-box" x="55" y="35" width="14" height="22" stroke="#D85416" stroke-width="1.6" fill="none"/>
+            <text id="screen-coord" x="4" y="84" font-family="JetBrains Mono" font-size="7" fill="#D85416" font-weight="700">x=110 y=58</text>
+          </g>
+        </svg>
+      </div>
+    </div>
+  </article>
+
+  <!-- ───── 13: THE BUG ───── -->
+  <article class="slide" data-i="13">
+    <div class="step reveal"><span class="dot"></span><span>The hardest part</span></div>
+    <div class="grow grid grid-cols-2 gap-12 items-center mt-4">
+      <div class="space-y-5 reveal">
+        <h2 class="display" style="font-size: clamp(36px, 4.6vw, 64px); font-weight: 500; line-height: 1.05; letter-spacing: -0.02em;">
+          The bug<br>that took <em>an hour.</em>
+        </h2>
+        <p class="text-lg text-slate-600 leading-relaxed">Console said: <strong>"7 enemies found."</strong></p>
+        <p class="text-lg text-slate-600 leading-relaxed">Screen showed: <strong>nothing.</strong></p>
+        <div class="console">
+          <span class="ok">you=Player[100]</span>  <span class="meta"># I'm alive</span><br>
+          <span class="ok">enemies=7</span>  <span class="bad">drawn=0</span>  <span class="meta"># ??</span><br>
+          <span class="meta">pos=(191.4, 145.9, 11.5)</span>
+        </div>
+        <p class="text-base text-slate-600 leading-relaxed">
+          Same 16 numbers in the view matrix. I read them <strong>row-major</strong>. The game stores them <strong>column-major</strong>. Every math result was silently wrong.
+        </p>
+        <p class="text-accent italic font-medium max-w-md" style="font-family:'Fraunces', serif; font-variation-settings: 'opsz' 36, 'wght' 450, 'SOFT' 50; font-size: 18px;">
+          Lesson: when output is silently wrong, question your assumptions — not just your code.
+        </p>
+      </div>
+      <div class="interactive reveal">
         <div class="matrix-toggle">
-          <button id="m-row" class="active">read row-major</button>
-          <button id="m-col">read column-major</button>
+          <button id="m-row" class="active">read row-major (wrong)</button>
+          <button id="m-col">read column-major (right)</button>
         </div>
-        <p style="font-size: 13px; margin-bottom: 14px; color: var(--ink-mute);">Same 16 numbers in memory. Two ways to interpret them.</p>
-        <div class="matrix-grid" id="mgrid">
-          <!-- generated by JS -->
-        </div>
+        <p class="text-sm text-slate-400 mb-4 tracking-wide">
+          Click to switch how the same 16 numbers are read →
+        </p>
+        <div class="matrix-grid" id="mgrid"></div>
         <div class="matrix-result">
           <div>world point <span class="computed">(10, 0, -5)</span> through the matrix:</div>
-          <div style="margin-top: 6px;">screen result: <span class="computed" id="m-screen-result">x=–, y=–</span></div>
+          <div class="mt-2">screen result: <span class="computed" id="m-screen-result">x=–</span></div>
           <div class="verdict" id="m-verdict">─</div>
         </div>
       </div>
     </div>
-    <footer class="chrome-bottom">
-      <span>0E1116</span>
-      <div class="hexstrip"><div class="progress"></div></div>
-      <span>END · 08</span>
-    </footer>
   </article>
 
-  <!-- ─────────── SLIDE 8 — DEMO + REFLECTION ─────────── -->
-  <article class="slide" id="s8" data-i="8">
-    <header class="chrome-top">
-      <span><span class="lbl">08</span> · demo &amp; reflection</span>
-      <span>08 / 08</span>
-    </header>
-    <span class="slide-no" style="top: 4vh; left: 3vw;">08</span>
-    <div class="content">
-      <div class="words">
-        <h2>What I have.<br>What's next.</h2>
-        <p>
-          A working external tool — about 1,200 lines of C# — that reads
-          AssaultCube's memory at 144 Hz and draws an overlay synced to
-          its view matrix.
-        </p>
-        <div class="split cluster">
-          <div class="ai">
+  <!-- ───── 14: REFLECTION + DEMO ───── -->
+  <article class="slide" data-i="14">
+    <div class="step reveal"><span class="dot"></span><span>What I have · what I learned</span></div>
+    <div class="grow grid grid-cols-[1.1fr_0.9fr] gap-16 items-center mt-4">
+      <div class="space-y-7 reveal">
+        <h2 class="display" style="font-size: clamp(36px, 4.6vw, 64px); font-weight: 500; line-height: 1.05; letter-spacing: -0.02em;">
+          What I have.<br><em>What's next.</em>
+        </h2>
+        <div class="stats-row">
+          <div class="stat"><div class="lbl">lines of C#</div><div class="val">~1,200</div></div>
+          <div class="stat"><div class="lbl">tick rate</div><div class="val">144 Hz</div></div>
+          <div class="stat"><div class="lbl">tests</div><div class="val">5 / 5</div></div>
+          <div class="stat"><div class="lbl">days</div><div class="val">4</div></div>
+        </div>
+        <div class="ai-split">
+          <div class="col ai">
             <h3>What Claude wrote</h3>
             <ul>
-              <li>P/Invoke Windows API boilerplate</li>
-              <li>Initial project scaffolding</li>
-              <li>First draft of math helpers</li>
+              <li>Windows API boilerplate</li>
+              <li>Project scaffolding</li>
+              <li>First-pass math helpers</li>
             </ul>
           </div>
-          <div class="me">
+          <div class="col me">
             <h3>What I figured out</h3>
             <ul>
-              <li>Which offsets matched <em>my</em> game variant (Lockdown Edition)</li>
-              <li>The column-major bug — by diffing my code against a reference</li>
-              <li>The read-only memory issue (writes were silently failing)</li>
-              <li>Every fix when the program crashed during gameplay</li>
+              <li>Offsets for <em>my</em> game variant</li>
+              <li>The column-major bug</li>
+              <li>The read-only memory issue</li>
+              <li>Every crash mid-game</li>
             </ul>
           </div>
         </div>
-        <div class="takeaway">
+        <div class="takeaway" style="font-size: clamp(20px, 2vw, 30px);">
           You don't really understand how something works<br>until you've built a broken version of it three times.
         </div>
       </div>
-      <div class="demo-side">
+      <div class="reveal space-y-5">
         <div class="demo-frame">
           <div class="placeholder">
-            <div style="font-size: 14px; color: var(--amber);">[ live demo here ]</div>
-            <div>press <span class="key">F</span> to aim · <span class="key">F9</span> for cheats</div>
-            <div style="margin-top: 14px; font-size: 9px; color: var(--ink-mute);">drop your AC-with-ESP screenshot in this frame</div>
+            <div class="text-accent font-bold text-sm">[ ESP SCREENSHOT GOES HERE ]</div>
+            <div class="mt-2">hold <span class="key">RMB</span> aim · <span class="key">F9</span> cheats</div>
+            <div class="mt-3 text-[9px] text-slate-400">replace placeholder div with &lt;img&gt; in index.html</div>
           </div>
         </div>
-        <div style="margin-top: 18px; font-family: 'JetBrains Mono', monospace; font-size: 10px; color: var(--ink-mute); letter-spacing: 0.15em; text-transform: uppercase; line-height: 1.8;">
-          source · ~1,200 lines C# / .NET 10<br>
-          memory reads/sec · ~150<br>
-          target hz · 144<br>
-          tests · 5 / 5 passing (math layer)
-        </div>
+        <p class="text-center text-slate-400 text-base">
+          Thanks. Questions? <span class="text-accent font-bold">→</span>
+        </p>
       </div>
     </div>
-    <footer class="chrome-bottom">
-      <span>0E1116</span>
-      <div class="hexstrip"><div class="progress"></div></div>
-      <span>END · END</span>
-    </footer>
   </article>
 
 </div>
 </div>
 
-<div class="nav-hint">
-  <kbd>←</kbd> <kbd>→</kbd> navigate · <kbd>space</kbd> next · <kbd>esc</kbd> overview · <kbd>1–8</kbd> jump
+<!-- ─── Nav buttons ─── -->
+<div class="nav-bar">
+  <button class="nav-btn" id="prev" aria-label="Previous">‹</button>
+  <button class="nav-btn" id="next" aria-label="Next">›</button>
+  <div class="nav-counter"><b id="cur-num">1</b> / <span id="tot-num">14</span></div>
+</div>
+
+<div class="keyhint">
+  swipe · <kbd>←</kbd> <kbd>→</kbd> · <kbd>esc</kbd> overview · <kbd>1–9</kbd> jump
 </div>
 
 <script>
-/* ───────────── deck navigation ───────────── */
-const deck = document.getElementById('deck');
-const slides = document.querySelectorAll('.slide');
-const total = slides.length;
+const deck    = document.getElementById('deck');
+const slides  = document.querySelectorAll('.slide');
+const total   = slides.length;
+const prevBtn = document.getElementById('prev');
+const nextBtn = document.getElementById('next');
+const curEl   = document.getElementById('cur-num');
+const totEl   = document.getElementById('tot-num');
 let cur = 0;
+totEl.textContent = total;
 
 function go(n) {
   cur = Math.max(0, Math.min(total - 1, n));
   deck.style.transform = `translateX(${-cur * 100}vw)`;
   slides.forEach((s, i) => s.classList.toggle('active', i === cur));
-  const pct = total === 1 ? 100 : (cur / (total - 1)) * 100;
-  document.querySelectorAll('.hexstrip .progress').forEach(p => p.style.width = pct + '%');
-  // restart animations on new slide
+  curEl.textContent = cur + 1;
+  prevBtn.disabled = (cur === 0);
+  nextBtn.disabled = (cur === total - 1);
   slides[cur].classList.remove('active');
   void slides[cur].offsetWidth;
   slides[cur].classList.add('active');
 }
 
+prevBtn.addEventListener('click', () => go(cur - 1));
+nextBtn.addEventListener('click', () => go(cur + 1));
+
 document.addEventListener('keydown', (e) => {
-  if (document.body.classList.contains('overview')) {
-    if (e.key === 'Escape') { document.body.classList.remove('overview'); }
-    return;
-  }
   if (e.key === 'ArrowRight' || e.key === ' ' || e.key === 'PageDown') { e.preventDefault(); go(cur + 1); }
   else if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); go(cur - 1); }
   else if (e.key === 'Home') go(0);
   else if (e.key === 'End') go(total - 1);
-  else if (e.key === 'Escape') document.body.classList.toggle('overview');
-  else if (/^[1-8]$/.test(e.key)) go(parseInt(e.key) - 1);
+  else if (/^[1-9]$/.test(e.key)) {
+    const n = parseInt(e.key);
+    if (n <= total) go(n - 1);
+  }
 });
 
-// click navigation: left half = back, right half = forward
-document.querySelector('.stage').addEventListener('click', (e) => {
-  if (document.body.classList.contains('overview')) return;
-  if (e.target.closest('input, button, a, .interactive-pane')) return;
-  const x = e.clientX / window.innerWidth;
-  if (x < 0.18) go(cur - 1);
-  else if (x > 0.82) go(cur + 1);
-});
+let touchStart = null;
+document.addEventListener('touchstart', (e) => {
+  if (e.target.closest('input, button, .interactive')) return;
+  touchStart = e.changedTouches[0].clientX;
+}, { passive: true });
+document.addEventListener('touchend', (e) => {
+  if (touchStart === null) return;
+  const dx = e.changedTouches[0].clientX - touchStart;
+  if (Math.abs(dx) > 60) {
+    if (dx < 0) go(cur + 1);
+    else go(cur - 1);
+  }
+  touchStart = null;
+}, { passive: true });
 
-// overview click-to-jump
-document.querySelectorAll('.slide').forEach((s, i) => {
-  s.addEventListener('click', (e) => {
-    if (!document.body.classList.contains('overview')) return;
-    document.body.classList.remove('overview');
-    requestAnimationFrame(() => go(i));
-  });
-});
-
-/* ───────────── slide 5 — offset interactive ───────────── */
+/* slide 8: offset interactive */
 const bSlider = document.getElementById('base-slider');
-const bVal = document.getElementById('base-val');
-const bMark = document.getElementById('base-marker');
-const tMark = document.getElementById('target-marker');
-const band = document.getElementById('band');
-const fBase = document.getElementById('formula-base');
-const fRes = document.getElementById('formula-result');
-
-const MEM_LO = 0x00400000;
-const MEM_HI = 0x00600000;
-const OFFSET = 0x0018AC00;
-
+const bVal    = document.getElementById('base-val');
+const bMark   = document.getElementById('base-marker');
+const tMark   = document.getElementById('target-marker');
+const band    = document.getElementById('band');
+const fBase   = document.getElementById('formula-base');
+const fRes    = document.getElementById('formula-result');
+const MEM_LO  = 0x00400000;
+const MEM_HI  = 0x00600000;
+const OFFSET  = 0x0018AC00;
 function updateOffset() {
-  // slider 0..35 → base in 0x00410000 step 0x10000
   const step = 0x10000;
   const base = MEM_LO + parseInt(bSlider.value) * step;
   const target = base + OFFSET;
@@ -1358,69 +975,53 @@ function updateOffset() {
 bSlider.addEventListener('input', updateOffset);
 updateOffset();
 
-/* ───────────── slide 6 — animated projection ───────────── */
-const floor = document.getElementById('floor');
-const enemy = document.getElementById('enemy');
-const screenBox = document.getElementById('screen-box');
+/* slide 12: projection animation */
+const floor       = document.getElementById('floor');
+const enemy       = document.getElementById('enemy');
+const screenBox   = document.getElementById('screen-box');
 const screenCoord = document.getElementById('screen-coord');
-const frustum = document.getElementById('frustum');
-
-// build floor grid
+const frustum     = document.getElementById('frustum');
 (function buildFloor() {
   const cx = 120, cy = 200;
   let svg = '';
   for (let i = -4; i <= 4; i++) {
-    const y1 = cy - 70, y2 = cy + 70;
-    const x1 = cx + i * 18 + (i * -4);
-    svg += `<line x1="${cx + i*22}" y1="${y1}" x2="${cx + i*8}" y2="${y2}" stroke="#2B313F" stroke-width="0.5"/>`;
+    svg += `<line x1="${cx + i*22}" y1="${cy - 70}" x2="${cx + i*8}" y2="${cy + 70}" stroke="#94A3B8" stroke-width="0.5" opacity="0.5"/>`;
   }
   for (let j = 0; j <= 5; j++) {
     const t = j / 5;
-    svg += `<line x1="${cx - 90 + t*30}" y1="${cy - 70 + t*140}" x2="${cx + 90 - t*30}" y2="${cy - 70 + t*140}" stroke="#2B313F" stroke-width="0.5"/>`;
+    svg += `<line x1="${cx - 90 + t*30}" y1="${cy - 70 + t*140}" x2="${cx + 90 - t*30}" y2="${cy - 70 + t*140}" stroke="#94A3B8" stroke-width="0.5" opacity="0.5"/>`;
   }
-  // camera marker
-  svg += `<circle cx="${cx}" cy="${cy + 80}" r="3" fill="#6FCF97"/>`;
-  svg += `<text x="${cx - 24}" y="${cy + 96}" font-family="JetBrains Mono" font-size="7" fill="#6FCF97" letter-spacing="1">CAMERA (you)</text>`;
+  svg += `<polygon points="${cx},${cy + 78} ${cx - 10},${cy + 96} ${cx + 10},${cy + 96}" fill="#0F172A"/>`;
+  svg += `<text x="${cx - 16}" y="${cy + 110}" font-family="JetBrains Mono" font-size="8" fill="#0F172A" font-weight="700" letter-spacing="1.5">YOU</text>`;
   floor.innerHTML = svg;
 })();
-
 let t0 = performance.now();
 function animateProjection(now) {
   const t = (now - t0) / 1000;
-  // enemy orbits around the camera in 3D
-  const ang = t * 0.55;
+  const ang = t * 0.5;
   const wx = Math.cos(ang) * 3.0;
-  const wz = Math.sin(ang) * 3.0 + 3.0;  // always in front of camera-ish
-  // simple perspective: project onto SVG world
+  const wz = Math.sin(ang) * 3.0 + 3.0;
   const fov = 1.4;
   const persp = fov / (wz + 0.5);
   const sx = 120 + wx * 35 * persp;
   const sy = 200 - 26 * persp;
   enemy.setAttribute('transform', `translate(${sx}, ${sy + 18}) scale(${0.6 + persp*0.4})`);
-
-  // frustum line: from camera to enemy
-  frustum.innerHTML = `
-    <line x1="120" y1="280" x2="${sx}" y2="${sy + 8}"/>
-  `;
-
-  // 2D mini-screen mapping
-  // normalize to [-1,1] roughly using projected screen coords
+  frustum.innerHTML = `<line x1="120" y1="278" x2="${sx}" y2="${sy + 8}"/>`;
   const ndcX = (wx * persp) / 1.4;
-  const screenX = (ndcX * 0.5 + 0.5) * 120;
-  const screenY = 30 + (1 - (-0.4 * persp + 0.5)) * 80 * 0.4;
-  const boxH = 28 * persp;
+  const screenX = (ndcX * 0.5 + 0.5) * 130;
+  const screenY = 35 + (1 - (-0.4 * persp + 0.5)) * 80 * 0.45;
+  const boxH = 30 * persp;
   const boxW = boxH * 0.4;
   screenBox.setAttribute('x', screenX - boxW/2);
   screenBox.setAttribute('y', screenY);
   screenBox.setAttribute('width', boxW);
   screenBox.setAttribute('height', boxH);
-  screenCoord.textContent = `x=${(screenX).toFixed(0)} y=${(screenY).toFixed(0)} h=${boxH.toFixed(0)}`;
-
+  screenCoord.textContent = `x=${(screenX).toFixed(0)} y=${(screenY).toFixed(0)}`;
   requestAnimationFrame(animateProjection);
 }
 requestAnimationFrame(animateProjection);
 
-/* ───────────── slide 7 — matrix interpretation ───────────── */
+/* slide 13: matrix interactive */
 const matrixRaw = [1, 0, 0, 2,   0, 1, 0, 3,   0, 0, 1, 0,   0, 0, 0, 1];
 const grid = document.getElementById('mgrid');
 const btnRow = document.getElementById('m-row');
@@ -1428,29 +1029,22 @@ const btnCol = document.getElementById('m-col');
 const resEl = document.getElementById('m-screen-result');
 const verdictEl = document.getElementById('m-verdict');
 let mMode = 'row';
-
 function buildMatrix() {
   grid.innerHTML = '';
   for (let i = 0; i < 16; i++) {
-    const v = matrixRaw[i];
     const cell = document.createElement('div');
     cell.className = 'cell';
-    cell.dataset.idx = i;
-    cell.innerHTML = `<span class="idx">m[${i}]</span>${v}`;
+    cell.innerHTML = `<span class="idx">m[${i}]</span>${matrixRaw[i]}`;
     grid.appendChild(cell);
   }
 }
 buildMatrix();
-
 function highlight() {
   document.querySelectorAll('.matrix-grid .cell').forEach(c => c.classList.remove('hl'));
-  // highlight which 4 numbers go into computing clip.x
   const indices = mMode === 'row' ? [0,1,2,3] : [0,4,8,12];
   indices.forEach(i => grid.children[i].classList.add('hl'));
 }
-
 function recompute() {
-  // world point (10, 0, -5)
   const x = 10, y = 0, z = -5, w = 1;
   const m = matrixRaw;
   let cx, cw;
@@ -1461,34 +1055,18 @@ function recompute() {
     cx = m[0]*x + m[4]*y + m[8]*z + m[12]*w;
     cw = m[3]*x + m[7]*y + m[11]*z + m[15]*w;
   }
-  // simplified screen mapping
   const ndcX = cw > 0 ? cx / cw : NaN;
   const screenX = isNaN(ndcX) ? 'OFF' : ((ndcX * 0.5 + 0.5) * 1920).toFixed(0);
-  resEl.textContent = (mMode === 'row')
-    ? `x = ${screenX}  ← junk, off-screen`
-    : `x = ${screenX}  ← exactly where the enemy is`;
-  verdictEl.textContent = (mMode === 'row')
-    ? '✗ what my code did for an hour'
-    : '✓ what the game actually does';
+  resEl.textContent = (mMode === 'row') ? `x = ${screenX}  ← garbage` : `x = ${screenX}  ← right on the enemy`;
+  verdictEl.textContent = (mMode === 'row') ? '✗ what my code did for an hour' : '✓ what the game actually does';
   verdictEl.className = (mMode === 'row') ? 'verdict bad' : 'verdict good';
   highlight();
 }
-
-btnRow.addEventListener('click', () => {
-  mMode = 'row';
-  btnRow.classList.add('active'); btnCol.classList.remove('active');
-  recompute();
-});
-btnCol.addEventListener('click', () => {
-  mMode = 'col';
-  btnCol.classList.add('active'); btnRow.classList.remove('active');
-  recompute();
-});
+btnRow.addEventListener('click', () => { mMode = 'row'; btnRow.classList.add('active'); btnCol.classList.remove('active'); recompute(); });
+btnCol.addEventListener('click', () => { mMode = 'col'; btnCol.classList.add('active'); btnRow.classList.remove('active'); recompute(); });
 recompute();
 
-/* ───────────── tiny entrance polish ───────────── */
-// init progress bar
-document.querySelectorAll('.hexstrip .progress').forEach(p => p.style.width = '0%');
+go(0);
 </script>
 
 </body>
