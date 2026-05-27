@@ -10,7 +10,8 @@ public sealed class CheatState
     public bool RapidFire     { get; set; } = true;
     public bool NoRecoil      { get; set; } = true;
     public bool NoSway        { get; set; } = true;
-    public bool Wallbang      { get; set; } = true;
+    public bool Wallbang      { get; set; } = true;  // piercing damage boost (NOT wall-pen)
+    public bool NoClip        { get; set; } = true;  // walk through walls
     public bool RefillArmour  { get; set; } = true;
     public bool GodMode       { get; set; } = true;
 }
@@ -68,10 +69,20 @@ public static class Cheats
 
         if (s.Wallbang)
         {
+            // Armor piercing — bullets do full damage through enemy armor.
+            // NOTE: This is NOT wall-penetration. AC's wall raycast is in code,
+            // not data. Use NoClip to bypass walls externally.
             ForEachGunInfo(proc, local, info =>
             {
                 proc.WriteI16Rw(info + (int)Offsets.GUNINFO_PIERCING, 30000);
             });
+        }
+
+        if (s.NoClip)
+        {
+            // Disable world collision: walk/fall through walls and floors.
+            // Bool is one byte in the AC client.
+            proc.WriteBytes(addr + (int)Offsets.FPSENT_CANCOLLIDE, new byte[] { 0 });
         }
 
         if (s.NoSway)

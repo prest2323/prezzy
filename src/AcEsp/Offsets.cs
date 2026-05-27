@@ -42,6 +42,7 @@ public static class Offsets
     public const uint FPSENT_O           = 0x0004; // vec3 origin (eye/head), after physent vtable
     public const uint FPSENT_ROTATION    = 0x0034; // vec3 rotation: x=yaw, y=pitch, z=roll
     public const uint FPSENT_PITCHVEL    = 0x0040; // float (recoil kick velocity on pitch)
+    public const uint FPSENT_CANCOLLIDE  = 0x0064; // bool cancollide (physent +0x60 logical +vtable)
     public const uint FPSENT_RADIUS      = 0x004C; // float radius (half-width)
     public const uint FPSENT_EYEHEIGHT   = 0x0050; // float eyeheight (head-to-feet distance)
     public const uint FPSENT_ABOVEEYE    = 0x0058; // float aboveeye (top-of-head above eye)
