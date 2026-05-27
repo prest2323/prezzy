@@ -29,23 +29,25 @@ public static class GameStateReader
         var localPtr = proc.ReadPtr32(proc.ResolveModule(Offsets.LOCAL_PLAYER));
         Player? local = localPtr == IntPtr.Zero ? null : ReadPlayer(proc, localPtr);
 
-        if (local is not null && !(0 <= local.Health && local.Health <= Offsets.HealthMax))
-        {
-            throw new OffsetSanityException(
-                $"Local player health={local.Health} outside [0..{Offsets.HealthMax}]. " +
-                $"localPtr=0x{localPtr.ToInt64():X8}. " +
-                "Offsets don't match this binary build.");
-        }
+        // No health sanity check during runtime: AC stores negative values on
+        // death (health = -lastDamage), so a strict bound would crash the ESP
+        // every time the player dies. Offset correctness is now validated by
+        // the bots-count check and reflected in the status pill.
 
         // Read bots Vector struct: { data*, capacity, count }
         var vecAddr = proc.ResolveModule(Offsets.BOTS_VECTOR);
         var botsData = proc.ReadPtr32(vecAddr + (int)Offsets.VEC_DATA);
         var botsCount = proc.ReadI32(vecAddr + (int)Offsets.VEC_COUNT);
-        if (!(0 <= botsCount && botsCount <= Offsets.NumPlayersMax))
+        if (botsCount < 0 || botsCount > 256)
         {
+            // Truly absurd value → offsets are wrong (not a transient runtime glitch).
             throw new OffsetSanityException(
-                $"bots.count={botsCount} outside [0..{Offsets.NumPlayersMax}]. " +
-                "Check BOTS_VECTOR offset.");
+                $"bots.count={botsCount} is absurd. Check BOTS_VECTOR offset.");
+        }
+        if (botsCount > Offsets.NumPlayersMax)
+        {
+            // Plausible but above our reasonable cap — clamp, don't throw.
+            botsCount = Offsets.NumPlayersMax;
         }
 
         var enemies = new List<Player>(botsCount);
