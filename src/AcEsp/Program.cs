@@ -17,9 +17,9 @@ internal static class Program
     [DllImport("user32.dll")]
     private static extern short GetAsyncKeyState(int vKey);
 
-    private const int VK_RBUTTON = 0x02;  // right mouse button - aimbot hold key
-    private const int VK_RBUTTON8      = 0x77;  // god mode toggle
-    private const int VK_RBUTTON9      = 0x78;  // master cheats toggle
+    private const int VK_AIM     = 0x46;  // 'F' key — aimbot hold
+    private const int VK_AIM8      = 0x77;  // god mode toggle
+    private const int VK_AIM9      = 0x78;  // master cheats toggle
 
     [STAThread]
     public static int Main(string[] args)
@@ -53,7 +53,7 @@ internal static class Program
             var cheats = new CheatState();
             bool f9Latched = false;
             bool f8Latched = false;
-            Console.WriteLine("hotkeys: RMB=aimbot (hold)  F9=master toggle  F8=god mode toggle");
+            Console.WriteLine("hotkeys: F=aimbot (hold)  F9=master toggle  F8=god mode toggle");
 
             void Tick(object? _, EventArgs __)
             {
@@ -97,8 +97,8 @@ internal static class Program
                 overlay.SetBoxes(boxes);
 
                 // Hotkey latches (toggle on key down → up cycle, not while held).
-                bool f9Now = (GetAsyncKeyState(VK_RBUTTON9) & 0x8000) != 0;
-                bool f8Now = (GetAsyncKeyState(VK_RBUTTON8) & 0x8000) != 0;
+                bool f9Now = (GetAsyncKeyState(VK_AIM9) & 0x8000) != 0;
+                bool f8Now = (GetAsyncKeyState(VK_AIM8) & 0x8000) != 0;
                 if (f9Now && !f9Latched)
                 {
                     bool any = cheats.InfiniteAmmo || cheats.RapidFire ||
@@ -124,7 +124,7 @@ internal static class Program
                     Cheats.ApplyToLocal(proc, snap.Local, cheats);
 
                 // Aimbot: hold RIGHT MOUSE BUTTON to lock onto nearest enemy.
-                bool aiming = (GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0;
+                bool aiming = (GetAsyncKeyState(VK_AIM) & 0x8000) != 0;
                 string aimText = "off";
                 if (aiming && snap.Local is not null)
                 {
@@ -153,7 +153,7 @@ internal static class Program
                 if (string.IsNullOrWhiteSpace(cheatsLine)) cheatsLine = "off";
                 var statusText = $"you={localName}[{localHP}]  " +
                                  $"enemies={snap.Enemies.Count} drawn={projected}  " +
-                                 $"aim[RMB]={aimText}  cheats[F9/F8]={cheatsLine}";
+                                 $"aim[F]={aimText}  cheats[F9/F8]={cheatsLine}";
                 overlay.SetStatus("ac-esp  " + statusText);
                 overlay.Render();
 
