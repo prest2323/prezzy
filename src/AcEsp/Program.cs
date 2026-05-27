@@ -18,8 +18,9 @@ internal static class Program
     private static extern short GetAsyncKeyState(int vKey);
 
     private const int VK_AIM     = 0x46;  // 'F' key — aimbot hold
-    private const int VK_AIM8      = 0x77;  // god mode toggle
-    private const int VK_AIM9      = 0x78;  // master cheats toggle
+    private const int VK_LBUTTON = 0x01;  // left mouse - fires wallbang damage write
+    private const int VK_F8      = 0x77;  // god mode toggle
+    private const int VK_F9      = 0x78;  // master cheats toggle
 
     [STAThread]
     public static int Main(string[] args)
@@ -53,7 +54,8 @@ internal static class Program
             var cheats = new CheatState();
             bool f9Latched = false;
             bool f8Latched = false;
-            Console.WriteLine("hotkeys: F=aimbot (hold)  F9=master toggle  F8=god mode toggle");
+            bool lmbLatched = false;
+            Console.WriteLine("hotkeys: F=aimbot (hold)  F+LMB=wallbang fire  F9=master toggle  F8=god mode toggle");
 
             void Tick(object? _, EventArgs __)
             {
@@ -97,8 +99,8 @@ internal static class Program
                 overlay.SetBoxes(boxes);
 
                 // Hotkey latches (toggle on key down → up cycle, not while held).
-                bool f9Now = (GetAsyncKeyState(VK_AIM9) & 0x8000) != 0;
-                bool f8Now = (GetAsyncKeyState(VK_AIM8) & 0x8000) != 0;
+                bool f9Now = (GetAsyncKeyState(VK_F9) & 0x8000) != 0;
+                bool f8Now = (GetAsyncKeyState(VK_F8) & 0x8000) != 0;
                 if (f9Now && !f9Latched)
                 {
                     bool any = cheats.InfiniteAmmo || cheats.RapidFire ||
@@ -131,8 +133,15 @@ internal static class Program
                     catch { /* skip this tick's writes */ }
                 }
 
-                // Aimbot: hold F to lock onto nearest enemy.
-                bool aiming = (GetAsyncKeyState(VK_AIM) & 0x8000) != 0;
+                // Aimbot + wallbang-fire:
+                //   hold F  → aim snaps to nearest enemy through walls
+                //   click LMB while holding F → directly damage that enemy
+                //                               (= shoot-through-walls effect)
+                bool aiming  = (GetAsyncKeyState(VK_AIM)     & 0x8000) != 0;
+                bool lmbDown = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
+                bool lmbEdge = lmbDown && !lmbLatched;
+                lmbLatched = lmbDown;
+
                 string aimText = "off";
                 if (aiming && snap.Local is not null && snap.Local.Alive)
                 {
@@ -143,6 +152,15 @@ internal static class Program
                         {
                             Aimbot.Apply(proc, snap.Local, aim, AimSmooth);
                             aimText = $"-> {aim.Target.Name} d={aim.Distance:F1}";
+                            if (lmbEdge)
+                            {
+                                int dmg = Aimbot.ReadCurrentWeaponDamage(proc, snap.Local);
+                                if (dmg > 0)
+                                {
+                                    Aimbot.ApplyDamage(proc, aim.Target, dmg);
+                                    aimText += $" -{dmg}";
+                                }
+                            }
                         }
                         else { aimText = "no target"; }
                     }

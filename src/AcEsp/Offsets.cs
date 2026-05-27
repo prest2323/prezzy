@@ -66,6 +66,7 @@ public static class Offsets
     public const uint WEAPON_INFO_PTR = 0x000C;
 
     // Inside guninfo_wrapper — all int16
+    public const uint GUNINFO_DAMAGE    = 0x004A;
     public const uint GUNINFO_PIERCING  = 0x004C;
     public const uint GUNINFO_RECOIL    = 0x0054;
     public const uint GUNINFO_MAXRECOIL = 0x0060;

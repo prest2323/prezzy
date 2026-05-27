@@ -90,4 +90,34 @@ public static class Aimbot
         var dz = a.Z - b.Z;
         return dx * dx + dy * dy + dz * dz;
     }
+
+    /// <summary>Read the damage stat of the local player's currently-selected weapon.</summary>
+    public static int ReadCurrentWeaponDamage(AcProcess proc, Player local)
+    {
+        try
+        {
+            var gunIdx = proc.ReadI32(local.Address + (int)Offsets.FPSENT_GUNSELECT);
+            if (gunIdx < 0 || gunIdx > 8) return 0;
+            var wepPtr = proc.ReadPtr32(local.Address + (int)Offsets.FPSENT_WEAPONS + gunIdx * 4);
+            if (wepPtr == IntPtr.Zero) return 0;
+            var infoPtr = proc.ReadPtr32(wepPtr + (int)Offsets.WEAPON_INFO_PTR);
+            if (infoPtr == IntPtr.Zero) return 0;
+            var dmgBytes = proc.ReadBytes(infoPtr + (int)Offsets.GUNINFO_DAMAGE, 2);
+            return BitConverter.ToInt16(dmgBytes, 0);
+        }
+        catch { return 0; }
+    }
+
+    /// <summary>Subtract damage from target's health field (wallbang-fire).</summary>
+    public static void ApplyDamage(AcProcess proc, Player target, int damage)
+    {
+        if (damage <= 0) return;
+        try
+        {
+            var current = proc.ReadI32(target.Address + (int)Offsets.FPSENT_HEALTH);
+            var next = Math.Max(0, current - damage);
+            proc.WriteI32(target.Address + (int)Offsets.FPSENT_HEALTH, next);
+        }
+        catch { /* skip */ }
+    }
 }
