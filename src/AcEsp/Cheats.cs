@@ -10,8 +10,9 @@ public sealed class CheatState
     public bool RapidFire     { get; set; } = true;
     public bool NoRecoil      { get; set; } = true;
     public bool NoSway        { get; set; } = true;
+    public bool Wallbang      { get; set; } = true;
     public bool RefillArmour  { get; set; } = true;
-    public bool GodMode       { get; set; } = false; // off by default — keeps gameplay tense
+    public bool GodMode       { get; set; } = false;
 }
 
 public static class Cheats
@@ -50,7 +51,24 @@ public static class Cheats
 
         if (s.NoRecoil)
         {
+            // Per-player kick velocity
             proc.WriteF32(addr + (int)Offsets.FPSENT_PITCHVEL, 0f);
+            // And kill it at the source: zero each gun's recoil/maxrecoil.
+            ForEachGunInfo(proc, local, info =>
+            {
+                proc.WriteI16(info + (int)Offsets.GUNINFO_RECOIL,    0);
+                proc.WriteI16(info + (int)Offsets.GUNINFO_MAXRECOIL, 0);
+            });
+        }
+
+        if (s.Wallbang)
+        {
+            // Bump every gun's piercing so bullets pass through walls.
+            // AC uses int16 here; 30000 = effectively unlimited penetration.
+            ForEachGunInfo(proc, local, info =>
+            {
+                proc.WriteI16(info + (int)Offsets.GUNINFO_PIERCING, 30000);
+            });
         }
 
         if (s.NoSway)
@@ -70,6 +88,28 @@ public static class Cheats
         if (s.GodMode && local.Health > 0 && local.Health < FullHP)
         {
             proc.WriteI32(addr + (int)Offsets.FPSENT_HEALTH, FullHP);
+        }
+    }
+
+    /// <summary>For each of the local player's 9 weapon slots, resolve
+    /// weapon* -> guninfo* and invoke <paramref name="action"/> with the
+    /// guninfo address. Silently skips slots whose pointers are null.</summary>
+    private static void ForEachGunInfo(AcProcess proc, Player local, Action<IntPtr> action)
+    {
+        var weaponsBase = local.Address + (int)Offsets.FPSENT_WEAPONS;
+        for (int i = 0; i < 9; i++)
+        {
+            IntPtr wepPtr;
+            try { wepPtr = proc.ReadPtr32(weaponsBase + i * 4); }
+            catch { continue; }
+            if (wepPtr == IntPtr.Zero) continue;
+
+            IntPtr infoPtr;
+            try { infoPtr = proc.ReadPtr32(wepPtr + (int)Offsets.WEAPON_INFO_PTR); }
+            catch { continue; }
+            if (infoPtr == IntPtr.Zero) continue;
+
+            try { action(infoPtr); } catch { /* skip */ }
         }
     }
 }

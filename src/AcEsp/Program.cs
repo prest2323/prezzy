@@ -102,12 +102,14 @@ internal static class Program
                 if (f9Now && !f9Latched)
                 {
                     bool any = cheats.InfiniteAmmo || cheats.RapidFire ||
-                               cheats.NoRecoil || cheats.NoSway || cheats.RefillArmour;
+                               cheats.NoRecoil || cheats.NoSway ||
+                               cheats.Wallbang || cheats.RefillArmour;
                     bool target = !any;
                     cheats.InfiniteAmmo = target;
                     cheats.RapidFire    = target;
                     cheats.NoRecoil     = target;
                     cheats.NoSway       = target;
+                    cheats.Wallbang     = target;
                     cheats.RefillArmour = target;
                     Console.WriteLine($"[F9] cheats {(target ? "ON" : "OFF")}");
                 }
@@ -148,6 +150,7 @@ internal static class Program
                     (cheats.RapidFire    ? "rapid " : "") +
                     (cheats.NoRecoil     ? "norec " : "") +
                     (cheats.NoSway       ? "nosway " : "") +
+                    (cheats.Wallbang     ? "wallbang " : "") +
                     (cheats.RefillArmour ? "armor " : "") +
                     (cheats.GodMode      ? "GOD" : "");
                 if (string.IsNullOrWhiteSpace(cheatsLine)) cheatsLine = "off";

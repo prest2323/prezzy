@@ -166,6 +166,9 @@ public sealed class AcProcess : IDisposable
     public bool WriteI32(IntPtr addr, int value) =>
         WriteBytes(addr, BitConverter.GetBytes(value));
 
+    public bool WriteI16(IntPtr addr, short value) =>
+        WriteBytes(addr, BitConverter.GetBytes(value));
+
     public IntPtr ResolveModule(uint offset) => ModuleBase + (int)offset;
 
     public void Dispose()
