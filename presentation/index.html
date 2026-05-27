@@ -1,0 +1,1495 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Looking Inside a Running Game — Preston Lukens</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght,SOFT@9..144,300..900,0..100&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg:        #0E1116;
+    --bg-2:      #161A23;
+    --surface:   #1F2430;
+    --rule:      #2B313F;
+    --ink:       #F2EBDD;
+    --ink-dim:   #B6B0A2;
+    --ink-mute:  #6E7180;
+    --amber:     #F2A93B;
+    --amber-dim: #B88128;
+    --green:     #6FCF97;
+    --red:       #E2725B;
+    --paper:     #F4ECDE;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: 'Fraunces', 'Iowan Old Style', Georgia, serif;
+    font-variation-settings: 'opsz' 14, 'SOFT' 30;
+    font-weight: 400;
+    overflow: hidden;
+    height: 100%;
+    width: 100%;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body::before {
+    /* film grain */
+    content: '';
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0.035;
+    z-index: 1000;
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='240' height='240'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='1.1' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 0.7 0'/></filter><rect width='100%25' height='100%25' filter='url(%23n)'/></svg>");
+  }
+
+  .stage {
+    position: relative;
+    height: 100vh;
+    width: 100vw;
+    overflow: hidden;
+  }
+
+  .deck {
+    display: flex;
+    height: 100%;
+    transition: transform 600ms cubic-bezier(.7,.0,.2,1);
+    will-change: transform;
+  }
+
+  .slide {
+    flex: 0 0 100vw;
+    height: 100vh;
+    padding: 6vh 9vw;
+    position: relative;
+    display: grid;
+    grid-template-rows: auto 1fr auto;
+    overflow: hidden;
+  }
+
+  /* ─── chrome (top + bottom rails) ─── */
+  .chrome-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--ink-mute);
+  }
+  .chrome-top .lbl { color: var(--amber); }
+  .chrome-bottom {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--ink-mute);
+    margin-top: auto;
+  }
+
+  .hexstrip {
+    flex: 1;
+    margin: 0 2.5em;
+    height: 1px;
+    background: linear-gradient(to right, var(--rule) 0 50%, transparent 50%);
+    background-size: 8px 1px;
+    position: relative;
+  }
+  .hexstrip .progress {
+    position: absolute;
+    top: -2px;
+    left: 0;
+    height: 5px;
+    width: 0%;
+    background: var(--amber);
+    transition: width 600ms cubic-bezier(.7,.0,.2,1);
+  }
+
+  /* ─── typography ─── */
+  h1 {
+    font-family: 'Fraunces', serif;
+    font-variation-settings: 'opsz' 144, 'wght' 600, 'SOFT' 0;
+    font-size: clamp(56px, 9.5vw, 156px);
+    line-height: 0.92;
+    letter-spacing: -0.025em;
+    color: var(--ink);
+  }
+  h2 {
+    font-family: 'Fraunces', serif;
+    font-variation-settings: 'opsz' 96, 'wght' 500, 'SOFT' 20;
+    font-size: clamp(40px, 5.5vw, 84px);
+    line-height: 1.0;
+    letter-spacing: -0.02em;
+  }
+  h3 {
+    font-family: 'Fraunces', serif;
+    font-variation-settings: 'opsz' 36, 'wght' 500, 'SOFT' 40;
+    font-size: clamp(20px, 1.6vw, 24px);
+    line-height: 1.15;
+    letter-spacing: -0.01em;
+    color: var(--amber);
+  }
+  p, li {
+    font-size: clamp(15px, 1.18vw, 19px);
+    line-height: 1.55;
+    color: var(--ink-dim);
+    font-variation-settings: 'opsz' 18, 'wght' 380, 'SOFT' 30;
+    max-width: 56ch;
+  }
+  em { color: var(--ink); font-style: italic; }
+  strong { color: var(--ink); font-weight: 600; }
+  code, .mono {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.92em;
+    color: var(--amber);
+  }
+
+  ul.bare { list-style: none; }
+
+  /* slide number marker */
+  .slide-no {
+    font-family: 'Fraunces', serif;
+    font-variation-settings: 'opsz' 144, 'wght' 300, 'SOFT' 100;
+    font-size: clamp(140px, 22vw, 340px);
+    line-height: 0.8;
+    position: absolute;
+    color: rgba(242,169,59,0.05);
+    pointer-events: none;
+    user-select: none;
+    z-index: 0;
+  }
+
+  .content { position: relative; z-index: 1; }
+
+  /* ─── SLIDE 1 — Title ─── */
+  #s1 .title-block {
+    align-self: center;
+    margin-top: -6vh;
+  }
+  #s1 h1 span.amber { color: var(--amber); font-style: italic; font-variation-settings: 'opsz' 144, 'wght' 500, 'SOFT' 70; }
+  #s1 .subtitle {
+    margin-top: 3vh;
+    max-width: 64ch;
+    font-size: clamp(18px, 1.6vw, 26px);
+    font-variation-settings: 'opsz' 24, 'wght' 360, 'SOFT' 50;
+    color: var(--ink-dim);
+    line-height: 1.4;
+  }
+  #s1 .credit {
+    margin-top: 5vh;
+    display: flex;
+    gap: 2.5em;
+    flex-wrap: wrap;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: var(--ink-mute);
+  }
+  #s1 .credit b { display: block; color: var(--ink); font-weight: 500; margin-top: 0.4em; letter-spacing: 0.04em; text-transform: none; font-family: 'Fraunces', serif; font-variation-settings: 'opsz' 24, 'wght' 500, 'SOFT' 50; font-size: 18px; }
+
+  /* ─── SLIDE 2 — The Question ─── */
+  #s2 .content {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6vw;
+    align-items: center;
+    height: 100%;
+  }
+  #s2 .pull-quote {
+    font-family: 'Fraunces', serif;
+    font-variation-settings: 'opsz' 96, 'wght' 400, 'SOFT' 60;
+    font-size: clamp(36px, 4.8vw, 76px);
+    line-height: 1.0;
+    color: var(--ink);
+    letter-spacing: -0.02em;
+  }
+  #s2 .pull-quote::before { content: '"'; color: var(--amber); }
+  #s2 .pull-quote::after  { content: '"'; color: var(--amber); }
+  #s2 .examples {
+    border-left: 1px solid var(--rule);
+    padding-left: 3vw;
+  }
+  #s2 .examples h3 { margin-bottom: 1.2em; }
+  #s2 .examples ul { display: grid; gap: 0.9em; }
+  #s2 .examples li {
+    display: flex;
+    align-items: baseline;
+    gap: 1em;
+    font-family: 'Fraunces', serif;
+    font-variation-settings: 'opsz' 36, 'wght' 400, 'SOFT' 40;
+    font-size: clamp(20px, 1.7vw, 26px);
+    color: var(--ink);
+  }
+  #s2 .examples li .tag {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    color: var(--amber);
+    width: 2em;
+    letter-spacing: 0.1em;
+  }
+  #s2 .closing {
+    grid-column: 1 / -1;
+    margin-top: 2vh;
+    font-family: 'Fraunces', serif;
+    font-variation-settings: 'opsz' 36, 'wght' 350, 'SOFT' 60;
+    font-style: italic;
+    font-size: clamp(18px, 1.5vw, 24px);
+    color: var(--ink-dim);
+  }
+
+  /* ─── SLIDE 3 — Memory analogy ─── */
+  #s3 .content {
+    display: grid;
+    grid-template-columns: 1.05fr 0.95fr;
+    gap: 5vw;
+    align-items: center;
+    height: 100%;
+  }
+  #s3 h2 { margin-bottom: 0.8em; }
+  #s3 .lede { margin-bottom: 1.6em; }
+  #s3 .funcs {
+    margin-top: 2em;
+    display: grid;
+    gap: 0.7em;
+    border-top: 1px solid var(--rule);
+    padding-top: 1.6em;
+  }
+  #s3 .funcs .fn {
+    display: grid;
+    grid-template-columns: minmax(180px, max-content) 1em 1fr;
+    align-items: baseline;
+    column-gap: 1em;
+  }
+  #s3 .funcs .name {
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--amber);
+    font-size: 0.95rem;
+  }
+  #s3 .funcs .arrow { color: var(--ink-mute); }
+  #s3 .funcs .what {
+    font-family: 'Fraunces', serif;
+    font-variation-settings: 'opsz' 24, 'wght' 400, 'SOFT' 40;
+    font-size: 17px;
+    color: var(--ink);
+  }
+  /* diagram on the right */
+  #s3 .diagram {
+    position: relative;
+    height: 60vh;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 18px;
+  }
+  .box {
+    position: relative;
+    border: 1px solid var(--rule);
+    background: var(--bg-2);
+    padding: 1.4em 1.6em;
+    border-radius: 4px;
+  }
+  .box.proc { padding: 1.6em 1.8em; }
+  .box .label-tag {
+    position: absolute;
+    top: -10px;
+    left: 14px;
+    background: var(--bg);
+    padding: 0 8px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--amber);
+  }
+  .box .pid { font-family: 'JetBrains Mono', monospace; font-size: 10px; color: var(--ink-mute); letter-spacing: 0.1em; margin-bottom: 4px; }
+  .box .pname { font-family: 'Fraunces', serif; font-variation-settings: 'opsz' 36, 'wght' 500, 'SOFT' 40; font-size: 22px; color: var(--ink); }
+  .box .pdesc { font-size: 13px; color: var(--ink-mute); margin-top: 6px; }
+  .box.attacker { border-color: var(--amber); box-shadow: 0 0 0 1px var(--amber) inset, 0 0 32px -8px var(--amber-dim); }
+  .box.attacker .label-tag { color: var(--amber); }
+  .diagram .arrow-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    color: var(--amber);
+    letter-spacing: 0.15em;
+  }
+  .diagram .arrow-row .line {
+    flex: 1;
+    height: 1px;
+    background: var(--amber);
+    position: relative;
+  }
+  .diagram .arrow-row .line::after {
+    content: '';
+    position: absolute;
+    top: -3px;
+    right: 0;
+    width: 0; height: 0;
+    border-left: 7px solid var(--amber);
+    border-top: 4px solid transparent;
+    border-bottom: 4px solid transparent;
+  }
+
+  /* hex dump strip inside diagram */
+  .hexdump {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    color: var(--ink-mute);
+    line-height: 1.4;
+    margin-top: 10px;
+    user-select: none;
+  }
+  .hexdump .hl { color: var(--amber); }
+  .hexdump .addr { color: var(--ink-dim); }
+
+  /* ─── SLIDE 4 — Why AC ─── */
+  #s4 .content {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    justify-content: center;
+    gap: 4vh;
+  }
+  #s4 .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; }
+  #s4 .card {
+    border: 1px solid var(--rule);
+    background: var(--bg-2);
+    padding: 28px 28px 32px;
+    border-radius: 4px;
+    position: relative;
+    overflow: hidden;
+  }
+  #s4 .card .num {
+    position: absolute;
+    top: 8px;
+    right: 14px;
+    font-family: 'Fraunces', serif;
+    font-variation-settings: 'opsz' 144, 'wght' 300, 'SOFT' 100;
+    font-size: 110px;
+    line-height: 1;
+    color: rgba(242,169,59,0.08);
+    pointer-events: none;
+  }
+  #s4 .card h3 {
+    font-size: 22px;
+    margin-bottom: 14px;
+    color: var(--amber);
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    font-family: 'JetBrains Mono', monospace;
+    font-weight: 500;
+  }
+  #s4 .card p { color: var(--ink); }
+  #s4 .footer-note {
+    color: var(--ink-mute);
+    border-left: 2px solid var(--amber);
+    padding-left: 18px;
+    max-width: 75ch;
+    font-style: italic;
+  }
+
+  /* ─── SLIDE 5 — Offsets (interactive) ─── */
+  #s5 .content {
+    display: grid;
+    grid-template-columns: 1fr 1.2fr;
+    gap: 5vw;
+    align-items: center;
+    height: 100%;
+  }
+  #s5 h2 { margin-bottom: 0.6em; }
+  #s5 .analogy {
+    margin-top: 2em;
+    border-top: 1px solid var(--rule);
+    padding-top: 1.6em;
+    font-style: italic;
+    color: var(--ink);
+    font-family: 'Fraunces', serif;
+    font-variation-settings: 'opsz' 36, 'wght' 360, 'SOFT' 50;
+    font-size: clamp(17px, 1.25vw, 20px);
+    max-width: 42ch;
+  }
+  .interactive-pane {
+    background: var(--bg-2);
+    border: 1px solid var(--rule);
+    padding: 30px;
+    border-radius: 6px;
+    position: relative;
+  }
+  .interactive-pane .pane-tag {
+    position: absolute;
+    top: -10px;
+    left: 18px;
+    background: var(--bg);
+    padding: 0 10px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--amber);
+  }
+  .mem-bar {
+    position: relative;
+    height: 56px;
+    border: 1px solid var(--rule);
+    border-radius: 3px;
+    background: linear-gradient(to right,
+      rgba(242,169,59,0.0),
+      rgba(242,169,59,0.06),
+      rgba(242,169,59,0.0));
+    margin: 28px 0 12px;
+  }
+  .mem-bar .ruler {
+    position: absolute;
+    bottom: -22px;
+    left: 0; right: 0;
+    display: flex;
+    justify-content: space-between;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    color: var(--ink-mute);
+    letter-spacing: 0.1em;
+  }
+  .mem-bar .base-marker, .mem-bar .target-marker {
+    position: absolute;
+    top: -6px;
+    bottom: -6px;
+    width: 2px;
+    background: var(--amber);
+    transition: left 300ms cubic-bezier(.7,.0,.2,1);
+  }
+  .mem-bar .base-marker { background: var(--green); }
+  .mem-bar .base-marker::after, .mem-bar .target-marker::after {
+    content: attr(data-label);
+    position: absolute;
+    top: -22px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    color: var(--green);
+    white-space: nowrap;
+  }
+  .mem-bar .target-marker::after { color: var(--amber); }
+  .mem-bar .offset-band {
+    position: absolute;
+    top: 12px; bottom: 12px;
+    background: rgba(242,169,59,0.15);
+    border-left: 1px dashed var(--amber);
+    border-right: 1px dashed var(--amber);
+    transition: left 300ms cubic-bezier(.7,.0,.2,1), width 300ms cubic-bezier(.7,.0,.2,1);
+  }
+  .mem-bar .offset-band::after {
+    content: 'OFFSET = 0x18AC00';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    color: var(--amber);
+    letter-spacing: 0.1em;
+    white-space: nowrap;
+  }
+  #s5 .controls {
+    margin-top: 44px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  #s5 .control-row {
+    display: grid;
+    grid-template-columns: 130px 1fr 120px;
+    align-items: center;
+    gap: 16px;
+  }
+  #s5 .ctrl-label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    color: var(--ink-mute);
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+  #s5 .ctrl-value {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 14px;
+    color: var(--amber);
+    text-align: right;
+  }
+  input[type="range"] {
+    -webkit-appearance: none;
+    width: 100%;
+    background: transparent;
+  }
+  input[type="range"]::-webkit-slider-runnable-track {
+    height: 2px;
+    background: var(--rule);
+  }
+  input[type="range"]::-moz-range-track {
+    height: 2px;
+    background: var(--rule);
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 18px; height: 18px;
+    border-radius: 50%;
+    background: var(--amber);
+    border: 2px solid var(--bg);
+    margin-top: -8px;
+    cursor: pointer;
+    box-shadow: 0 0 12px var(--amber-dim);
+  }
+  input[type="range"]::-moz-range-thumb {
+    width: 18px; height: 18px;
+    border-radius: 50%;
+    background: var(--amber);
+    border: 2px solid var(--bg);
+    cursor: pointer;
+    box-shadow: 0 0 12px var(--amber-dim);
+  }
+  #s5 .formula {
+    margin-top: 24px;
+    padding-top: 22px;
+    border-top: 1px solid var(--rule);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 14px;
+    color: var(--ink);
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 8px 16px;
+  }
+  #s5 .formula b { color: var(--green); font-weight: 500; }
+  #s5 .formula .plus { color: var(--ink-mute); }
+  #s5 .formula .res { color: var(--amber); }
+
+  /* ─── SLIDE 6 — Projection ─── */
+  #s6 .content {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 5vw;
+    align-items: center;
+    height: 100%;
+  }
+  #s6 .visual {
+    background: var(--bg-2);
+    border: 1px solid var(--rule);
+    padding: 24px;
+    border-radius: 6px;
+    position: relative;
+    aspect-ratio: 4 / 3;
+    overflow: hidden;
+  }
+  #s6 .visual svg { width: 100%; height: 100%; display: block; }
+  #s6 .visual .swatch {
+    position: absolute;
+    bottom: 12px;
+    left: 16px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    color: var(--ink-mute);
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+  #s6 .visual .swatch span { color: var(--amber); }
+  #s6 ul.bare { display: grid; gap: 0.9em; margin-top: 1.5em; }
+  #s6 ul.bare li { display: grid; grid-template-columns: 24px 1fr; gap: 14px; align-items: baseline; }
+  #s6 ul.bare li .n {
+    color: var(--amber);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    letter-spacing: 0.1em;
+  }
+  #s6 .matrix-mini {
+    margin-top: 2em;
+    border-top: 1px solid var(--rule);
+    padding-top: 1.4em;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    color: var(--ink-mute);
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 6px 12px;
+  }
+  #s6 .matrix-mini b { color: var(--amber); }
+
+  /* ─── SLIDE 7 — The bug ─── */
+  #s7 .content {
+    display: grid;
+    grid-template-columns: 0.95fr 1.05fr;
+    gap: 5vw;
+    align-items: center;
+    height: 100%;
+  }
+  #s7 .story h2 { margin-bottom: 0.8em; }
+  #s7 .story .console {
+    margin-top: 1.6em;
+    background: var(--bg-2);
+    border: 1px solid var(--rule);
+    padding: 16px 22px;
+    border-radius: 4px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13px;
+    color: var(--ink);
+    line-height: 1.7;
+  }
+  #s7 .console .ok { color: var(--green); }
+  #s7 .console .bad { color: var(--red); }
+  #s7 .console .meta { color: var(--ink-mute); }
+  #s7 .lesson {
+    margin-top: 1.6em;
+    font-family: 'Fraunces', serif;
+    font-variation-settings: 'opsz' 36, 'wght' 400, 'SOFT' 60;
+    font-style: italic;
+    color: var(--amber);
+    font-size: clamp(17px, 1.3vw, 21px);
+    max-width: 44ch;
+  }
+  /* matrix interactive */
+  .matrix-toggle {
+    display: flex;
+    gap: 0;
+    margin-bottom: 18px;
+  }
+  .matrix-toggle button {
+    background: transparent;
+    border: 1px solid var(--rule);
+    color: var(--ink-dim);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    padding: 10px 18px;
+    cursor: pointer;
+    transition: all 200ms;
+  }
+  .matrix-toggle button:first-child { border-radius: 3px 0 0 3px; border-right-width: 0; }
+  .matrix-toggle button:last-child { border-radius: 0 3px 3px 0; }
+  .matrix-toggle button.active {
+    background: var(--amber);
+    color: var(--bg);
+    border-color: var(--amber);
+  }
+  .matrix-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 3px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13px;
+    margin-bottom: 18px;
+    user-select: none;
+  }
+  .matrix-grid .cell {
+    background: var(--surface);
+    border: 1px solid var(--rule);
+    padding: 14px 0;
+    text-align: center;
+    color: var(--ink-dim);
+    position: relative;
+    transition: all 250ms;
+  }
+  .matrix-grid .cell.hl {
+    background: rgba(242,169,59,0.15);
+    border-color: var(--amber);
+    color: var(--amber);
+  }
+  .matrix-grid .cell .idx {
+    position: absolute;
+    top: 2px;
+    left: 5px;
+    font-size: 9px;
+    color: var(--ink-mute);
+  }
+  .matrix-result {
+    background: var(--bg-2);
+    border: 1px solid var(--rule);
+    padding: 16px 20px;
+    border-radius: 4px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    color: var(--ink-dim);
+    line-height: 1.6;
+  }
+  .matrix-result .computed { color: var(--amber); }
+  .matrix-result .verdict { color: var(--ink-mute); margin-top: 8px; font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; }
+  .matrix-result .verdict.good { color: var(--green); }
+  .matrix-result .verdict.bad { color: var(--red); }
+
+  /* ─── SLIDE 8 — close ─── */
+  #s8 .content {
+    display: grid;
+    grid-template-columns: 1.05fr 0.95fr;
+    gap: 5vw;
+    align-items: center;
+    height: 100%;
+  }
+  #s8 h2 { margin-bottom: 0.6em; }
+  #s8 .split {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 28px;
+    margin-top: 2em;
+    border-top: 1px solid var(--rule);
+    padding-top: 1.8em;
+  }
+  #s8 .split h3 { margin-bottom: 0.6em; font-size: 11px; letter-spacing: 0.18em; text-transform: uppercase; font-family: 'JetBrains Mono', monospace; font-weight: 500; }
+  #s8 .split.cluster .ai h3 { color: var(--ink-mute); }
+  #s8 .split.cluster .me h3 { color: var(--amber); }
+  #s8 .split ul { list-style: none; display: grid; gap: 6px; }
+  #s8 .split li { font-size: 15px; color: var(--ink-dim); line-height: 1.45; }
+  #s8 .next {
+    margin-top: 1.6em;
+  }
+  #s8 .takeaway {
+    margin-top: 2em;
+    border-top: 1px solid var(--rule);
+    padding-top: 1.2em;
+    font-family: 'Fraunces', serif;
+    font-variation-settings: 'opsz' 96, 'wght' 400, 'SOFT' 70;
+    font-style: italic;
+    font-size: clamp(22px, 2vw, 32px);
+    line-height: 1.2;
+    color: var(--ink);
+  }
+  #s8 .takeaway::before {
+    content: '⌗ ';
+    color: var(--amber);
+    font-family: 'JetBrains Mono', monospace;
+    font-style: normal;
+  }
+  #s8 .demo-frame {
+    border: 1px solid var(--rule);
+    border-radius: 6px;
+    aspect-ratio: 16 / 10;
+    background: var(--bg-2);
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  #s8 .demo-frame .placeholder {
+    text-align: center;
+    color: var(--ink-mute);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    line-height: 2;
+  }
+  #s8 .demo-frame .placeholder .key {
+    display: inline-block;
+    padding: 2px 7px;
+    border: 1px solid var(--amber);
+    color: var(--amber);
+    border-radius: 3px;
+    margin: 0 4px;
+  }
+
+  /* navigation hint */
+  .nav-hint {
+    position: fixed;
+    bottom: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 9px;
+    color: var(--ink-mute);
+    letter-spacing: 0.25em;
+    text-transform: uppercase;
+    pointer-events: none;
+    opacity: 0.5;
+    z-index: 100;
+  }
+  .nav-hint kbd {
+    display: inline-block;
+    padding: 1px 6px;
+    border: 1px solid var(--rule);
+    border-radius: 3px;
+    color: var(--amber);
+    margin: 0 3px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 9px;
+  }
+
+  /* slide-in animations */
+  .slide:not(.active) .content > * { opacity: 0; }
+  .slide.active .content > * {
+    animation: rise 700ms cubic-bezier(.2,.7,.2,1) both;
+  }
+  .slide.active .content > *:nth-child(1) { animation-delay: 100ms; }
+  .slide.active .content > *:nth-child(2) { animation-delay: 200ms; }
+  .slide.active .content > *:nth-child(3) { animation-delay: 280ms; }
+  .slide.active .content > *:nth-child(4) { animation-delay: 360ms; }
+  .slide.active .content > *:nth-child(5) { animation-delay: 440ms; }
+  .slide.active .content > *:nth-child(6) { animation-delay: 520ms; }
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(14px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+
+  /* deck overview */
+  body.overview .stage .deck {
+    transform: none !important;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding: 5vh 4vw;
+    overflow-y: auto;
+    height: 100vh;
+    align-content: flex-start;
+  }
+  body.overview .slide {
+    flex: 0 0 calc(25% - 12px);
+    height: calc(50vh - 50px);
+    padding: 1.6vh 1.4vw;
+    transform: scale(1);
+    cursor: pointer;
+    border: 1px solid var(--rule);
+    border-radius: 4px;
+    overflow: hidden;
+  }
+  body.overview .slide:hover { border-color: var(--amber); }
+  body.overview .slide * { font-size: 7px !important; }
+  body.overview .slide h1 { font-size: 22px !important; line-height: 1 !important; }
+  body.overview .slide h2 { font-size: 14px !important; line-height: 1 !important; }
+  body.overview .slide .slide-no { font-size: 60px !important; }
+  body.overview .nav-hint { display: none; }
+
+  /* fine print */
+  .fineprint {
+    position: fixed;
+    top: 16px;
+    right: 24px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 9px;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--ink-mute);
+    z-index: 100;
+  }
+  .fineprint span { color: var(--amber); }
+</style>
+</head>
+<body>
+
+<div class="fineprint">AP CSP · Independent Project · <span>Looking Inside a Running Game</span></div>
+
+<div class="stage">
+<div class="deck" id="deck">
+
+  <!-- ─────────── SLIDE 1 — TITLE ─────────── -->
+  <article class="slide active" id="s1" data-i="1">
+    <header class="chrome-top">
+      <span><span class="lbl">file</span> · slide_01_title.html</span>
+      <span>01 / 08</span>
+    </header>
+    <div class="content title-block">
+      <h1>Looking inside<br>a running <span class="amber">game</span>.</h1>
+      <p class="subtitle">
+        Memory, offsets, matrices, and the strange experience of writing
+        a program that watches another program think. A field report from
+        four class periods spent inside <em>AssaultCube</em>.
+      </p>
+      <div class="credit">
+        <div><div>Author</div><b>Preston Lukens</b></div>
+        <div><div>Period</div><b>W4</b></div>
+        <div><div>Project</div><b>AP CSP — Option B</b></div>
+        <div><div>Class days</div><b>4</b></div>
+      </div>
+    </div>
+    <footer class="chrome-bottom">
+      <span>0E1116</span>
+      <div class="hexstrip"><div class="progress"></div></div>
+      <span>END · 08</span>
+    </footer>
+  </article>
+
+  <!-- ─────────── SLIDE 2 — THE QUESTION ─────────── -->
+  <article class="slide" id="s2" data-i="2">
+    <header class="chrome-top">
+      <span><span class="lbl">02</span> · the question</span>
+      <span>02 / 08</span>
+    </header>
+    <div class="content">
+      <div class="quote-side">
+        <h3>The question I started with</h3>
+        <div class="pull-quote">How does one program look inside another running program?</div>
+      </div>
+      <div class="examples">
+        <h3>Things that already do this</h3>
+        <ul class="bare">
+          <li><span class="tag">01</span>Cheat Engine</li>
+          <li><span class="tag">02</span>Debuggers (your IDE uses one)</li>
+          <li><span class="tag">03</span>Anti-cheat software</li>
+          <li><span class="tag">04</span>Screen recorders &amp; profilers</li>
+        </ul>
+      </div>
+      <div class="closing">I didn't want to read about it. I wanted to build one.</div>
+    </div>
+    <footer class="chrome-bottom">
+      <span>0E1116</span>
+      <div class="hexstrip"><div class="progress"></div></div>
+      <span>END · 08</span>
+    </footer>
+  </article>
+
+  <!-- ─────────── SLIDE 3 — HOW MEMORY WORKS ─────────── -->
+  <article class="slide" id="s3" data-i="3">
+    <header class="chrome-top">
+      <span><span class="lbl">03</span> · the foundation</span>
+      <span>03 / 08</span>
+    </header>
+    <span class="slide-no" style="bottom: -4vh; right: 1vw;">03</span>
+    <div class="content">
+      <div class="words">
+        <h2>How memory<br>actually works.</h2>
+        <p class="lede">
+          Every running program has its own private notebook — its
+          own memory, full of variables, structs, pointers. Normally
+          you can't read someone else's notebook.
+        </p>
+        <p class="lede">
+          But the operating system is like a <em>librarian</em>. If you
+          have the right ID badge (admin permission), it will hand
+          you another program's notebook so you can read it — or
+          even rewrite a page.
+        </p>
+        <div class="funcs">
+          <div class="fn"><span class="name">OpenProcess()</span><span class="arrow">→</span><span class="what">get the key</span></div>
+          <div class="fn"><span class="name">ReadProcessMemory()</span><span class="arrow">→</span><span class="what">look at a page</span></div>
+          <div class="fn"><span class="name">WriteProcessMemory()</span><span class="arrow">→</span><span class="what">change what's written</span></div>
+        </div>
+      </div>
+      <div class="diagram">
+        <div class="box attacker">
+          <div class="label-tag">attacker · my program</div>
+          <div class="pid">PID 4112</div>
+          <div class="pname">ac-esp.exe</div>
+          <div class="pdesc">Calls OpenProcess to get a handle, then reads and writes the game's memory.</div>
+        </div>
+        <div class="arrow-row">
+          <span>OpenProcess</span>
+          <div class="line"></div>
+          <span>ReadProcessMemory</span>
+        </div>
+        <div class="box proc">
+          <div class="label-tag">target · the game</div>
+          <div class="pid">PID 32396</div>
+          <div class="pname">ac_client.exe</div>
+          <div class="pdesc">Has no idea it's being watched. Its private memory is now an open notebook.</div>
+          <div class="hexdump">
+            <span class="addr">00 58 AC 00</span>  <span class="hl">8D 26 80 00</span>  &nbsp; 00 00 00 00<br>
+            <span class="addr">00 58 AC 04</span>  64 00 00 00  &nbsp; <span class="hl">01 00 00 00</span><br>
+            <span class="addr">00 58 AC 08</span>  00 00 00 00  &nbsp; 00 00 00 00
+          </div>
+        </div>
+      </div>
+    </div>
+    <footer class="chrome-bottom">
+      <span>0E1116</span>
+      <div class="hexstrip"><div class="progress"></div></div>
+      <span>END · 08</span>
+    </footer>
+  </article>
+
+  <!-- ─────────── SLIDE 4 — WHY AC ─────────── -->
+  <article class="slide" id="s4" data-i="4">
+    <header class="chrome-top">
+      <span><span class="lbl">04</span> · target selection</span>
+      <span>04 / 08</span>
+    </header>
+    <span class="slide-no" style="top: 6vh; left: 4vw;">04</span>
+    <div class="content">
+      <h2>Why <em>AssaultCube?</em></h2>
+      <div class="cards">
+        <div class="card">
+          <div class="num">01</div>
+          <h3>Open source</h3>
+          <p>The game's full source code is on GitHub. Every offset I "discover" I can verify against the actual code — like having the answer key.</p>
+        </div>
+        <div class="card">
+          <div class="num">02</div>
+          <h3>No anti-cheat</h3>
+          <p>Nothing is trying to detect or stop me. It's literally the community-standard target used by university courses, YouTube tutorials, and CTFs.</p>
+        </div>
+        <div class="card">
+          <div class="num">03</div>
+          <h3>Bots only</h3>
+          <p>Single-player against AI bots in my own match. No human players are affected. Same ethical framing as practicing on a paper target.</p>
+        </div>
+      </div>
+      <p class="footer-note">
+        The skills here — memory analysis, binary reverse engineering, process inspection —
+        are real cybersecurity skills used in vulnerability research, malware analysis,
+        and defensive tooling. AssaultCube is just the practice range.
+      </p>
+    </div>
+    <footer class="chrome-bottom">
+      <span>0E1116</span>
+      <div class="hexstrip"><div class="progress"></div></div>
+      <span>END · 08</span>
+    </footer>
+  </article>
+
+  <!-- ─────────── SLIDE 5 — OFFSETS (INTERACTIVE) ─────────── -->
+  <article class="slide" id="s5" data-i="5">
+    <header class="chrome-top">
+      <span><span class="lbl">05</span> · concept · offsets</span>
+      <span>05 / 08</span>
+    </header>
+    <span class="slide-no" style="bottom: -6vh; left: 2vw;">05</span>
+    <div class="content">
+      <div class="words">
+        <h2>What's an<br><em>offset?</em></h2>
+        <p>
+          An offset is just <strong>how far something is from a starting point</strong>.
+          The game's exact memory address changes every launch — but the local player's
+          location is always the same distance from where AssaultCube starts.
+        </p>
+        <p class="analogy">
+          Like saying "the milk is on shelf 3" — works at every Walmart even though
+          each store is at a different street address.
+        </p>
+      </div>
+      <div class="interactive-pane">
+        <div class="pane-tag">interactive · drag the slider</div>
+        <div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: var(--ink-mute); letter-spacing: 0.12em; text-transform: uppercase; margin-bottom: 2px;">AssaultCube process memory</div>
+        <div class="mem-bar">
+          <div class="offset-band" id="band"></div>
+          <div class="base-marker" id="base-marker" data-label="BASE" style="left: 18%;"></div>
+          <div class="target-marker" id="target-marker" data-label="LOCAL_PLAYER" style="left: 65%;"></div>
+          <div class="ruler"><span>0x00400000</span><span>0x00600000</span></div>
+        </div>
+        <div class="controls">
+          <div class="control-row">
+            <div class="ctrl-label">Base address</div>
+            <input type="range" id="base-slider" min="0" max="35" value="3" />
+            <div class="ctrl-value" id="base-val">0x00430000</div>
+          </div>
+        </div>
+        <div class="formula">
+          <span><b id="formula-base">0x00430000</b></span><span>← start of ac_client.exe</span>
+          <span class="plus">+ 0x0018AC00</span><span>← OFFSET (fixed forever)</span>
+          <span class="res" id="formula-result">= 0x005BAC00</span><span>← address of LOCAL_PLAYER pointer</span>
+        </div>
+      </div>
+    </div>
+    <footer class="chrome-bottom">
+      <span>0E1116</span>
+      <div class="hexstrip"><div class="progress"></div></div>
+      <span>END · 08</span>
+    </footer>
+  </article>
+
+  <!-- ─────────── SLIDE 6 — 3D → 2D ─────────── -->
+  <article class="slide" id="s6" data-i="6">
+    <header class="chrome-top">
+      <span><span class="lbl">06</span> · concept · projection</span>
+      <span>06 / 08</span>
+    </header>
+    <span class="slide-no" style="top: 4vh; right: 4vw;">06</span>
+    <div class="content">
+      <div class="words">
+        <h2>3D world<br>→ 2D screen.</h2>
+        <p>
+          The game lives in 3D space. My monitor is 2D. To draw a box on
+          top of an enemy, I need to know where that enemy appears
+          <em>on my screen</em> — not just where they are in the world.
+        </p>
+        <ul class="bare">
+          <li><span class="n">i</span>The game stores a <strong>view matrix</strong> — 16 floats that convert 3D coordinates to 2D pixels.</li>
+          <li><span class="n">ii</span>I read the <em>same</em> matrix the game's own renderer uses.</li>
+          <li><span class="n">iii</span>I apply it to each bot's position myself, get the pixel coordinate, draw the box there.</li>
+        </ul>
+        <div class="matrix-mini">
+          <span>clip.x =</span><span>m[0]·x + m[4]·y + m[8]·z + m[12]</span>
+          <span>clip.w =</span><span>m[3]·x + m[7]·y + m[11]·z + m[15]</span>
+          <span>screen.x =</span><span><b>(clip.x / clip.w · 0.5 + 0.5) · width</b></span>
+        </div>
+      </div>
+      <div class="visual" id="proj-visual">
+        <svg viewBox="0 0 400 300" preserveAspectRatio="xMidYMid meet" id="proj-svg">
+          <defs>
+            <linearGradient id="grid" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#2B313F" stop-opacity="0.4"/>
+              <stop offset="100%" stop-color="#2B313F" stop-opacity="0"/>
+            </linearGradient>
+          </defs>
+          <!-- world floor grid (animated) -->
+          <g id="floor"></g>
+          <!-- enemy in world -->
+          <g id="enemy">
+            <circle cx="0" cy="0" r="4" fill="#F2A93B"/>
+            <line x1="0" y1="0" x2="0" y2="-26" stroke="#F2A93B" stroke-width="1.4"/>
+            <circle cx="0" cy="-30" r="5" fill="#F2A93B" stroke="#0E1116" stroke-width="1"/>
+          </g>
+          <!-- camera frustum / line of sight -->
+          <g id="frustum" stroke="#6FCF97" stroke-dasharray="2,3" stroke-width="0.6" fill="none" opacity="0.55"></g>
+          <!-- screen projection box -->
+          <g id="proj-box"></g>
+          <!-- screen frame (right side mini) -->
+          <g transform="translate(260, 30)">
+            <rect x="0" y="0" width="120" height="80" fill="none" stroke="#2B313F" stroke-width="0.8"/>
+            <text x="0" y="-6" font-family="JetBrains Mono" font-size="7" fill="#6E7180" letter-spacing="1">YOUR SCREEN (2D)</text>
+            <rect id="screen-box" x="50" y="30" width="14" height="22" stroke="#F2A93B" stroke-width="1.2" fill="none"/>
+            <text id="screen-coord" x="2" y="76" font-family="JetBrains Mono" font-size="6" fill="#F2A93B">x=110 y=58</text>
+          </g>
+        </svg>
+        <div class="swatch">live diagram · enemy orbits the camera · projection follows</div>
+      </div>
+    </div>
+    <footer class="chrome-bottom">
+      <span>0E1116</span>
+      <div class="hexstrip"><div class="progress"></div></div>
+      <span>END · 08</span>
+    </footer>
+  </article>
+
+  <!-- ─────────── SLIDE 7 — THE BUG ─────────── -->
+  <article class="slide" id="s7" data-i="7">
+    <header class="chrome-top">
+      <span><span class="lbl">07</span> · the hardest bug</span>
+      <span>07 / 08</span>
+    </header>
+    <span class="slide-no" style="bottom: -6vh; right: 2vw;">07</span>
+    <div class="content">
+      <div class="story">
+        <h2>The bug<br>that took<br><em>an hour</em>.</h2>
+        <p>
+          The program ran. The console said: <strong>"7 enemies found."</strong>
+          The screen showed: <strong>nothing</strong>.
+        </p>
+        <div class="console">
+          <span class="ok">you=unarmed[100] state=0</span>  <span class="meta">// I'm alive</span><br>
+          <span class="ok">enemies=7</span>  <span class="bad">drawn=0</span>  <span class="meta">// none got drawn?</span><br>
+          <span class="meta">enemy: CPLD pos=(191.4, 145.9, 11.5)</span>  <span class="meta">// real coords</span><br>
+          <span class="meta">enemy: TinCan-Sam pos=(191.3, 147.5, 5.8)</span>
+        </div>
+        <p style="margin-top: 1.4em;">
+          I stared at my drawing code for an hour. The bug wasn't there. The game stores
+          its 4×4 matrices <strong>column-major</strong>. I was reading them
+          <strong>row-major</strong>. Every projection silently returned garbage.
+        </p>
+        <p class="lesson">Lesson: when output is silently wrong,<br>question your assumptions — not just your code.</p>
+      </div>
+      <div class="interactive-pane">
+        <div class="pane-tag">interactive · click to switch interpretation</div>
+        <div class="matrix-toggle">
+          <button id="m-row" class="active">read row-major</button>
+          <button id="m-col">read column-major</button>
+        </div>
+        <p style="font-size: 13px; margin-bottom: 14px; color: var(--ink-mute);">Same 16 numbers in memory. Two ways to interpret them.</p>
+        <div class="matrix-grid" id="mgrid">
+          <!-- generated by JS -->
+        </div>
+        <div class="matrix-result">
+          <div>world point <span class="computed">(10, 0, -5)</span> through the matrix:</div>
+          <div style="margin-top: 6px;">screen result: <span class="computed" id="m-screen-result">x=–, y=–</span></div>
+          <div class="verdict" id="m-verdict">─</div>
+        </div>
+      </div>
+    </div>
+    <footer class="chrome-bottom">
+      <span>0E1116</span>
+      <div class="hexstrip"><div class="progress"></div></div>
+      <span>END · 08</span>
+    </footer>
+  </article>
+
+  <!-- ─────────── SLIDE 8 — DEMO + REFLECTION ─────────── -->
+  <article class="slide" id="s8" data-i="8">
+    <header class="chrome-top">
+      <span><span class="lbl">08</span> · demo &amp; reflection</span>
+      <span>08 / 08</span>
+    </header>
+    <span class="slide-no" style="top: 4vh; left: 3vw;">08</span>
+    <div class="content">
+      <div class="words">
+        <h2>What I have.<br>What's next.</h2>
+        <p>
+          A working external tool — about 1,200 lines of C# — that reads
+          AssaultCube's memory at 144 Hz and draws an overlay synced to
+          its view matrix.
+        </p>
+        <div class="split cluster">
+          <div class="ai">
+            <h3>What Claude wrote</h3>
+            <ul>
+              <li>P/Invoke Windows API boilerplate</li>
+              <li>Initial project scaffolding</li>
+              <li>First draft of math helpers</li>
+            </ul>
+          </div>
+          <div class="me">
+            <h3>What I figured out</h3>
+            <ul>
+              <li>Which offsets matched <em>my</em> game variant (Lockdown Edition)</li>
+              <li>The column-major bug — by diffing my code against a reference</li>
+              <li>The read-only memory issue (writes were silently failing)</li>
+              <li>Every fix when the program crashed during gameplay</li>
+            </ul>
+          </div>
+        </div>
+        <div class="takeaway">
+          You don't really understand how something works<br>until you've built a broken version of it three times.
+        </div>
+      </div>
+      <div class="demo-side">
+        <div class="demo-frame">
+          <div class="placeholder">
+            <div style="font-size: 14px; color: var(--amber);">[ live demo here ]</div>
+            <div>press <span class="key">F</span> to aim · <span class="key">F9</span> for cheats</div>
+            <div style="margin-top: 14px; font-size: 9px; color: var(--ink-mute);">drop your AC-with-ESP screenshot in this frame</div>
+          </div>
+        </div>
+        <div style="margin-top: 18px; font-family: 'JetBrains Mono', monospace; font-size: 10px; color: var(--ink-mute); letter-spacing: 0.15em; text-transform: uppercase; line-height: 1.8;">
+          source · ~1,200 lines C# / .NET 10<br>
+          memory reads/sec · ~150<br>
+          target hz · 144<br>
+          tests · 5 / 5 passing (math layer)
+        </div>
+      </div>
+    </div>
+    <footer class="chrome-bottom">
+      <span>0E1116</span>
+      <div class="hexstrip"><div class="progress"></div></div>
+      <span>END · END</span>
+    </footer>
+  </article>
+
+</div>
+</div>
+
+<div class="nav-hint">
+  <kbd>←</kbd> <kbd>→</kbd> navigate · <kbd>space</kbd> next · <kbd>esc</kbd> overview · <kbd>1–8</kbd> jump
+</div>
+
+<script>
+/* ───────────── deck navigation ───────────── */
+const deck = document.getElementById('deck');
+const slides = document.querySelectorAll('.slide');
+const total = slides.length;
+let cur = 0;
+
+function go(n) {
+  cur = Math.max(0, Math.min(total - 1, n));
+  deck.style.transform = `translateX(${-cur * 100}vw)`;
+  slides.forEach((s, i) => s.classList.toggle('active', i === cur));
+  const pct = total === 1 ? 100 : (cur / (total - 1)) * 100;
+  document.querySelectorAll('.hexstrip .progress').forEach(p => p.style.width = pct + '%');
+  // restart animations on new slide
+  slides[cur].classList.remove('active');
+  void slides[cur].offsetWidth;
+  slides[cur].classList.add('active');
+}
+
+document.addEventListener('keydown', (e) => {
+  if (document.body.classList.contains('overview')) {
+    if (e.key === 'Escape') { document.body.classList.remove('overview'); }
+    return;
+  }
+  if (e.key === 'ArrowRight' || e.key === ' ' || e.key === 'PageDown') { e.preventDefault(); go(cur + 1); }
+  else if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); go(cur - 1); }
+  else if (e.key === 'Home') go(0);
+  else if (e.key === 'End') go(total - 1);
+  else if (e.key === 'Escape') document.body.classList.toggle('overview');
+  else if (/^[1-8]$/.test(e.key)) go(parseInt(e.key) - 1);
+});
+
+// click navigation: left half = back, right half = forward
+document.querySelector('.stage').addEventListener('click', (e) => {
+  if (document.body.classList.contains('overview')) return;
+  if (e.target.closest('input, button, a, .interactive-pane')) return;
+  const x = e.clientX / window.innerWidth;
+  if (x < 0.18) go(cur - 1);
+  else if (x > 0.82) go(cur + 1);
+});
+
+// overview click-to-jump
+document.querySelectorAll('.slide').forEach((s, i) => {
+  s.addEventListener('click', (e) => {
+    if (!document.body.classList.contains('overview')) return;
+    document.body.classList.remove('overview');
+    requestAnimationFrame(() => go(i));
+  });
+});
+
+/* ───────────── slide 5 — offset interactive ───────────── */
+const bSlider = document.getElementById('base-slider');
+const bVal = document.getElementById('base-val');
+const bMark = document.getElementById('base-marker');
+const tMark = document.getElementById('target-marker');
+const band = document.getElementById('band');
+const fBase = document.getElementById('formula-base');
+const fRes = document.getElementById('formula-result');
+
+const MEM_LO = 0x00400000;
+const MEM_HI = 0x00600000;
+const OFFSET = 0x0018AC00;
+
+function updateOffset() {
+  // slider 0..35 → base in 0x00410000 step 0x10000
+  const step = 0x10000;
+  const base = MEM_LO + parseInt(bSlider.value) * step;
+  const target = base + OFFSET;
+  const pctB = ((base - MEM_LO) / (MEM_HI - MEM_LO)) * 100;
+  const pctT = ((target - MEM_LO) / (MEM_HI - MEM_LO)) * 100;
+  bMark.style.left = pctB + '%';
+  tMark.style.left = pctT + '%';
+  band.style.left = pctB + '%';
+  band.style.width = (pctT - pctB) + '%';
+  const hex = (n) => '0x' + n.toString(16).toUpperCase().padStart(8, '0');
+  bVal.textContent = hex(base);
+  fBase.textContent = hex(base);
+  fRes.textContent = '= ' + hex(target);
+}
+bSlider.addEventListener('input', updateOffset);
+updateOffset();
+
+/* ───────────── slide 6 — animated projection ───────────── */
+const floor = document.getElementById('floor');
+const enemy = document.getElementById('enemy');
+const screenBox = document.getElementById('screen-box');
+const screenCoord = document.getElementById('screen-coord');
+const frustum = document.getElementById('frustum');
+
+// build floor grid
+(function buildFloor() {
+  const cx = 120, cy = 200;
+  let svg = '';
+  for (let i = -4; i <= 4; i++) {
+    const y1 = cy - 70, y2 = cy + 70;
+    const x1 = cx + i * 18 + (i * -4);
+    svg += `<line x1="${cx + i*22}" y1="${y1}" x2="${cx + i*8}" y2="${y2}" stroke="#2B313F" stroke-width="0.5"/>`;
+  }
+  for (let j = 0; j <= 5; j++) {
+    const t = j / 5;
+    svg += `<line x1="${cx - 90 + t*30}" y1="${cy - 70 + t*140}" x2="${cx + 90 - t*30}" y2="${cy - 70 + t*140}" stroke="#2B313F" stroke-width="0.5"/>`;
+  }
+  // camera marker
+  svg += `<circle cx="${cx}" cy="${cy + 80}" r="3" fill="#6FCF97"/>`;
+  svg += `<text x="${cx - 24}" y="${cy + 96}" font-family="JetBrains Mono" font-size="7" fill="#6FCF97" letter-spacing="1">CAMERA (you)</text>`;
+  floor.innerHTML = svg;
+})();
+
+let t0 = performance.now();
+function animateProjection(now) {
+  const t = (now - t0) / 1000;
+  // enemy orbits around the camera in 3D
+  const ang = t * 0.55;
+  const wx = Math.cos(ang) * 3.0;
+  const wz = Math.sin(ang) * 3.0 + 3.0;  // always in front of camera-ish
+  // simple perspective: project onto SVG world
+  const fov = 1.4;
+  const persp = fov / (wz + 0.5);
+  const sx = 120 + wx * 35 * persp;
+  const sy = 200 - 26 * persp;
+  enemy.setAttribute('transform', `translate(${sx}, ${sy + 18}) scale(${0.6 + persp*0.4})`);
+
+  // frustum line: from camera to enemy
+  frustum.innerHTML = `
+    <line x1="120" y1="280" x2="${sx}" y2="${sy + 8}"/>
+  `;
+
+  // 2D mini-screen mapping
+  // normalize to [-1,1] roughly using projected screen coords
+  const ndcX = (wx * persp) / 1.4;
+  const screenX = (ndcX * 0.5 + 0.5) * 120;
+  const screenY = 30 + (1 - (-0.4 * persp + 0.5)) * 80 * 0.4;
+  const boxH = 28 * persp;
+  const boxW = boxH * 0.4;
+  screenBox.setAttribute('x', screenX - boxW/2);
+  screenBox.setAttribute('y', screenY);
+  screenBox.setAttribute('width', boxW);
+  screenBox.setAttribute('height', boxH);
+  screenCoord.textContent = `x=${(screenX).toFixed(0)} y=${(screenY).toFixed(0)} h=${boxH.toFixed(0)}`;
+
+  requestAnimationFrame(animateProjection);
+}
+requestAnimationFrame(animateProjection);
+
+/* ───────────── slide 7 — matrix interpretation ───────────── */
+const matrixRaw = [1, 0, 0, 2,   0, 1, 0, 3,   0, 0, 1, 0,   0, 0, 0, 1];
+const grid = document.getElementById('mgrid');
+const btnRow = document.getElementById('m-row');
+const btnCol = document.getElementById('m-col');
+const resEl = document.getElementById('m-screen-result');
+const verdictEl = document.getElementById('m-verdict');
+let mMode = 'row';
+
+function buildMatrix() {
+  grid.innerHTML = '';
+  for (let i = 0; i < 16; i++) {
+    const v = matrixRaw[i];
+    const cell = document.createElement('div');
+    cell.className = 'cell';
+    cell.dataset.idx = i;
+    cell.innerHTML = `<span class="idx">m[${i}]</span>${v}`;
+    grid.appendChild(cell);
+  }
+}
+buildMatrix();
+
+function highlight() {
+  document.querySelectorAll('.matrix-grid .cell').forEach(c => c.classList.remove('hl'));
+  // highlight which 4 numbers go into computing clip.x
+  const indices = mMode === 'row' ? [0,1,2,3] : [0,4,8,12];
+  indices.forEach(i => grid.children[i].classList.add('hl'));
+}
+
+function recompute() {
+  // world point (10, 0, -5)
+  const x = 10, y = 0, z = -5, w = 1;
+  const m = matrixRaw;
+  let cx, cw;
+  if (mMode === 'row') {
+    cx = m[0]*x + m[1]*y + m[2]*z + m[3]*w;
+    cw = m[12]*x + m[13]*y + m[14]*z + m[15]*w;
+  } else {
+    cx = m[0]*x + m[4]*y + m[8]*z + m[12]*w;
+    cw = m[3]*x + m[7]*y + m[11]*z + m[15]*w;
+  }
+  // simplified screen mapping
+  const ndcX = cw > 0 ? cx / cw : NaN;
+  const screenX = isNaN(ndcX) ? 'OFF' : ((ndcX * 0.5 + 0.5) * 1920).toFixed(0);
+  resEl.textContent = (mMode === 'row')
+    ? `x = ${screenX}  ← junk, off-screen`
+    : `x = ${screenX}  ← exactly where the enemy is`;
+  verdictEl.textContent = (mMode === 'row')
+    ? '✗ what my code did for an hour'
+    : '✓ what the game actually does';
+  verdictEl.className = (mMode === 'row') ? 'verdict bad' : 'verdict good';
+  highlight();
+}
+
+btnRow.addEventListener('click', () => {
+  mMode = 'row';
+  btnRow.classList.add('active'); btnCol.classList.remove('active');
+  recompute();
+});
+btnCol.addEventListener('click', () => {
+  mMode = 'col';
+  btnCol.classList.add('active'); btnRow.classList.remove('active');
+  recompute();
+});
+recompute();
+
+/* ───────────── tiny entrance polish ───────────── */
+// init progress bar
+document.querySelectorAll('.hexstrip .progress').forEach(p => p.style.width = '0%');
+</script>
+
+</body>
+</html>
