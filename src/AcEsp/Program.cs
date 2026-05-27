@@ -1,5 +1,6 @@
 using System.Drawing;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 namespace AcEsp;
@@ -8,15 +9,25 @@ internal static class Program
 {
     private const int TargetHz = 60;
 
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool AllocConsole();
+
     [STAThread]
     public static int Main(string[] args)
     {
+        AllocConsole();
+        Console.WriteLine("=== ac-esp diagnostic console ===");
+        Console.WriteLine("If the overlay flickers but you see live data below, AC reading is OK.");
+        Console.WriteLine();
+
         try
         {
             ApplicationConfiguration.Initialize();
             Application.EnableVisualStyles();
 
             using var proc = AcProcess.Attach();
+            Console.WriteLine($"Attached PID {proc.Pid}  module base 0x{proc.ModuleBase.ToInt64():X8}");
 
             if (args.Length > 0 && args[0].Equals("--diagnose", StringComparison.OrdinalIgnoreCase))
             {
@@ -30,6 +41,7 @@ internal static class Program
             using var timer = new System.Windows.Forms.Timer { Interval = frameMs };
 
             (int x, int y, int w, int h) lastBounds = (0, 0, 0, 0);
+            int logTick = 0;
 
             void Tick(object? _, EventArgs __)
             {
@@ -75,10 +87,23 @@ internal static class Program
                 var localName = snap.Local?.Name ?? "?";
                 var localHP = snap.Local?.Health ?? 0;
                 var localState = snap.Local?.State ?? -1;
-                overlay.SetStatus(
-                    $"ac-esp  you={localName}[{localHP}] state={localState}  " +
-                    $"enemies={snap.Enemies.Count} drawn={projected}  {w}x{h}");
+                var statusText = $"you={localName}[{localHP}] state={localState}  " +
+                                 $"enemies={snap.Enemies.Count} drawn={projected}  win={w}x{h}";
+                overlay.SetStatus("ac-esp  " + statusText);
                 overlay.Render();
+
+                // Print to console every ~20 frames (~3Hz) so it's readable.
+                logTick = (logTick + 1) % 20;
+                if (logTick == 0)
+                {
+                    Console.WriteLine(statusText);
+                    foreach (var enemy in snap.Enemies.Take(5))
+                    {
+                        Console.WriteLine(
+                            $"  enemy: {enemy.Name,-16} hp={enemy.Health,3} team={enemy.Team} " +
+                            $"state={enemy.State} feet=({enemy.Origin.X,7:F1},{enemy.Origin.Y,7:F1},{enemy.Origin.Z,7:F1})");
+                    }
+                }
             }
 
             timer.Tick += Tick;
@@ -123,11 +148,20 @@ internal static class Program
         return path;
     }
 
+    private const float AcPlayerEyeHeight = 4.5f;   // AC fpsent default eyeheight
+    private const float AcPlayerAboveEye  = 1.0f;   // top of head above eye
+    private const float AcPlayerHeight    = AcPlayerEyeHeight + AcPlayerAboveEye;
+
     private static DrawBox? BuildBox(Snapshot snap, Player enemy, int width, int height)
     {
         if (!enemy.Alive) return null;
-        var sh = Projection.WorldToScreen(snap.ViewMatrix, enemy.Head, width, height);
-        var sf = Projection.WorldToScreen(snap.ViewMatrix, enemy.Origin, width, height);
+        // Origin (`o`) is feet; head field may be stale (-1,-1,-1) so we compute
+        // head from feet + AC's known player height.
+        var feet = enemy.Origin;
+        if (feet.X <= -1.0f && feet.Y <= -1.0f && feet.Z <= -1.0f) return null;
+        var head = new Vec3(feet.X, feet.Y, feet.Z + AcPlayerHeight);
+        var sh = Projection.WorldToScreen(snap.ViewMatrix, head, width, height);
+        var sf = Projection.WorldToScreen(snap.ViewMatrix, feet, width, height);
         if (sh is null || sf is null) return null;
         var (hx, hy) = sh.Value;
         var (fx, fy) = sf.Value;
