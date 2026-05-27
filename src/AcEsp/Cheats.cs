@@ -57,20 +57,20 @@ public static class Cheats
             // Per-player kick velocity
             proc.WriteF32(addr + (int)Offsets.FPSENT_PITCHVEL, 0f);
             // And kill it at the source: zero each gun's recoil/maxrecoil.
+            // guninfo lives in read-only .rdata, so use WriteI16Rw which
+            // flips page protection to RW before the write.
             ForEachGunInfo(proc, local, info =>
             {
-                proc.WriteI16(info + (int)Offsets.GUNINFO_RECOIL,    0);
-                proc.WriteI16(info + (int)Offsets.GUNINFO_MAXRECOIL, 0);
+                proc.WriteI16Rw(info + (int)Offsets.GUNINFO_RECOIL,    0);
+                proc.WriteI16Rw(info + (int)Offsets.GUNINFO_MAXRECOIL, 0);
             });
         }
 
         if (s.Wallbang)
         {
-            // Bump every gun's piercing so bullets pass through walls.
-            // AC uses int16 here; 30000 = effectively unlimited penetration.
             ForEachGunInfo(proc, local, info =>
             {
-                proc.WriteI16(info + (int)Offsets.GUNINFO_PIERCING, 30000);
+                proc.WriteI16Rw(info + (int)Offsets.GUNINFO_PIERCING, 30000);
             });
         }
 

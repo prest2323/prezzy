@@ -37,6 +37,13 @@ public sealed class AcProcess : IDisposable
     private static extern bool WriteProcessMemory(IntPtr hProcess, IntPtr lpBaseAddress,
         byte[] lpBuffer, int nSize, out int lpNumberOfBytesWritten);
 
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool VirtualProtectEx(IntPtr hProcess, IntPtr lpAddress,
+        UIntPtr dwSize, uint flNewProtect, out uint lpflOldProtect);
+
+    private const uint PAGE_EXECUTE_READWRITE = 0x40;
+
     [DllImport("psapi.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool EnumProcessModulesEx(IntPtr hProcess, [Out] IntPtr[] lphModule,
@@ -168,6 +175,25 @@ public sealed class AcProcess : IDisposable
 
     public bool WriteI16(IntPtr addr, short value) =>
         WriteBytes(addr, BitConverter.GetBytes(value));
+
+    /// <summary>
+    /// WriteBytes that first flips the target page(s) to PAGE_EXECUTE_READWRITE,
+    /// performs the write, then restores the previous protection. Required for
+    /// writes into .rdata regions (e.g. AC's static guninfo table).
+    /// </summary>
+    public bool WriteBytesRw(IntPtr addr, byte[] buffer)
+    {
+        if (!VirtualProtectEx(_handle, addr, (UIntPtr)buffer.Length,
+                PAGE_EXECUTE_READWRITE, out var oldProtect))
+            return false;
+        bool ok = WriteProcessMemory(_handle, addr, buffer, buffer.Length, out var written)
+                  && written == buffer.Length;
+        VirtualProtectEx(_handle, addr, (UIntPtr)buffer.Length, oldProtect, out _);
+        return ok;
+    }
+
+    public bool WriteI16Rw(IntPtr addr, short value) =>
+        WriteBytesRw(addr, BitConverter.GetBytes(value));
 
     public IntPtr ResolveModule(uint offset) => ModuleBase + (int)offset;
 
