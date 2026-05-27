@@ -1,4 +1,5 @@
 using System.Drawing;
+using System.IO;
 using System.Windows.Forms;
 
 namespace AcEsp;
@@ -6,10 +7,9 @@ namespace AcEsp;
 internal static class Program
 {
     private const int TargetHz = 60;
-    private const float PlayerHeadToFeet = 19.5f;
 
     [STAThread]
-    public static int Main()
+    public static int Main(string[] args)
     {
         try
         {
@@ -17,6 +17,12 @@ internal static class Program
             Application.EnableVisualStyles();
 
             using var proc = AcProcess.Attach();
+
+            if (args.Length > 0 && args[0].Equals("--diagnose", StringComparison.OrdinalIgnoreCase))
+            {
+                return RunDiagnose(proc);
+            }
+
             using var overlay = new OverlayForm();
             overlay.Show();
 
@@ -26,11 +32,7 @@ internal static class Program
             void Tick(object? _, EventArgs __)
             {
                 var hwnd = AcWindow.Find();
-                if (hwnd == IntPtr.Zero)
-                {
-                    Application.Exit();
-                    return;
-                }
+                if (hwnd == IntPtr.Zero) { Application.Exit(); return; }
                 var bounds = AcWindow.GetClientBounds(hwnd);
                 if (bounds is null) return;
                 var (x, y, w, h) = bounds.Value;
@@ -44,16 +46,16 @@ internal static class Program
                 }
                 catch (OffsetSanityException ex)
                 {
-                    MessageBox.Show(ex.Message,
-                        "ac-esp: offsets don't match this binary",
+                    timer.Stop();
+                    var diagPath = SaveDiagnostic(proc, ex.Message);
+                    MessageBox.Show(
+                        ex.Message + "\n\nDiagnostic dump written to:\n" + diagPath,
+                        "ac-esp: offset mismatch",
                         MessageBoxButtons.OK, MessageBoxIcon.Error);
                     Application.Exit();
                     return;
                 }
-                catch
-                {
-                    return; // transient
-                }
+                catch { return; /* transient */ }
 
                 var boxes = new List<DrawBox>();
                 foreach (var enemy in snap.Enemies)
@@ -77,13 +79,40 @@ internal static class Program
         }
     }
 
+    private static int RunDiagnose(AcProcess proc)
+    {
+        var result = Diagnostics.Run(proc);
+        var report = Diagnostics.FormatReport(result);
+        var path = Path.Combine(Path.GetTempPath(), "ac_esp_diagnose.txt");
+        File.WriteAllText(path, report);
+        MessageBox.Show($"Diagnostic dump written to:\n{path}\n\n" +
+                        $"Module size: 0x{result.ModuleSize:X8}\n" +
+                        $"Candidate fpsent pointers found: {result.Candidates.Count}",
+                        "ac-esp diagnose", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        return 0;
+    }
+
+    private static string SaveDiagnostic(AcProcess proc, string causeMsg)
+    {
+        var path = Path.Combine(Path.GetTempPath(), "ac_esp_diagnose.txt");
+        try
+        {
+            var result = Diagnostics.Run(proc);
+            var report = "Triggered by: " + causeMsg + "\n\n" + Diagnostics.FormatReport(result);
+            File.WriteAllText(path, report);
+        }
+        catch (Exception e)
+        {
+            File.WriteAllText(path, "Diagnostic failed: " + e + "\nOriginal cause: " + causeMsg);
+        }
+        return path;
+    }
+
     private static DrawBox? BuildBox(Snapshot snap, Player enemy, int width, int height)
     {
         if (!enemy.Alive) return null;
-        var head = enemy.Pos;
-        var feet = new Vec3(head.X, head.Y, head.Z - PlayerHeadToFeet);
-        var sh = Projection.WorldToScreen(snap.ViewMatrix, head, width, height);
-        var sf = Projection.WorldToScreen(snap.ViewMatrix, feet, width, height);
+        var sh = Projection.WorldToScreen(snap.ViewMatrix, enemy.Head, width, height);
+        var sf = Projection.WorldToScreen(snap.ViewMatrix, enemy.Origin, width, height);
         if (sh is null || sf is null) return null;
         var (hx, hy) = sh.Value;
         var (fx, fy) = sf.Value;
@@ -91,8 +120,10 @@ internal static class Program
         if (boxH < 4) return null;
         var boxW = boxH * 0.4f;
         var color = TeamColor(snap.Local?.Team ?? -1, enemy.Team);
+        var cx = (hx + fx) * 0.5f;
         return new DrawBox(
-            hx - boxW / 2, hy,
+            cx - boxW / 2,
+            Math.Min(hy, fy),
             boxW, boxH,
             color,
             $"{enemy.Name} [{enemy.Health}]");

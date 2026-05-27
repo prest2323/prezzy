@@ -1,38 +1,49 @@
 namespace AcEsp;
 
 /// <summary>
-/// AssaultCube 1.3.0.2 offset constants.
+/// AssaultCube v1.3.0.2 LockdownEdition offset constants.
 ///
-/// Module-relative offsets (relative to ac_client.exe base) and within-struct
-/// field offsets for `fpsent` (player struct in AC src/fpsgame/fpsent.h and game.h).
+/// Absolute addresses (assuming default image base 0x400000) come from the
+/// kotae4/lab-esp-and-aimbot reference DLL (Complete Project Source Code/
+/// .../CheatMain.cpp), which is verified against this specific build.
+/// We store them module-relative by subtracting 0x400000.
 ///
-/// Cross-references:
-/// LOCAL_PLAYER  -> AC src/fpsgame/game.h:        extern fpsent *player1;
-/// ENTITY_LIST   -> AC src/fpsgame/game.h:        extern vector&lt;fpsent *&gt; players;
-/// NUM_PLAYERS   -> count companion of players vector
-/// VIEW_MATRIX   -> AC src/engine/rendergl.cpp:   glmatrixf mvpmatrix
-/// FPSENT_POS    -> AC src/fpsgame/fpsent.h:      vec head
-/// FPSENT_HEALTH -> AC src/fpsgame/fpsent.h:      int health
-/// FPSENT_TEAM   -> AC src/fpsgame/fpsent.h:      int team
-/// FPSENT_STATE  -> AC src/fpsgame/fpsent.h:      int state
-/// FPSENT_NAME   -> AC src/fpsgame/fpsent.h:      char name[]
+/// player1   abs 0x58AC00 -> module +0x18AC00  (local player, playerent*)
+/// camera1   abs 0x57E0A8 -> module +0x17E0A8  (camera physent*, not used here)
+/// mvpmatrix abs 0x57DFD0 -> module +0x17DFD0  (view-projection matrix, 16 floats)
+/// bots      abs 0x591FCC -> module +0x191FCC  (Vector&lt;playerent*&gt;: data,cap,count)
+///
+/// Within-fpsent offsets come from the playerent_wrapper layout in
+/// game_definitions.h. AC's class hierarchy is:
+///   physent (vtable at 0) -> dynent -> playerent (also inherits playerstate)
+/// Comments in game_definitions.h document offsets that already account for
+/// vtables and multiple-inheritance subobject layout (verified against the
+/// CheatMain.cpp accesses).
 /// </summary>
 public static class Offsets
 {
     public const string ModuleName = "ac_client.exe";
 
-    // Module-relative (ac_client.exe + X)
-    public const uint LOCAL_PLAYER = 0x0017E0A8;
-    public const uint ENTITY_LIST  = 0x0018AC04;
-    public const uint NUM_PLAYERS  = 0x0018AC0C;
-    public const uint VIEW_MATRIX  = 0x0017DFD0;
+    private const uint ImageBase = 0x00400000;
 
-    // Within fpsent
-    public const uint FPSENT_POS    = 0x0004;
-    public const uint FPSENT_HEALTH = 0x0110;
-    public const uint FPSENT_TEAM   = 0x0118;
-    public const uint FPSENT_STATE  = 0x011C;
-    public const uint FPSENT_NAME   = 0x0205;
+    // Module-relative globals
+    public const uint LOCAL_PLAYER = 0x0058AC00 - ImageBase; // 0x18AC00
+    public const uint VIEW_MATRIX  = 0x0057DFD0 - ImageBase; // 0x17DFD0
+    public const uint BOTS_VECTOR  = 0x00591FCC - ImageBase; // 0x191FCC
+
+    // Vector<T*> layout: { T* data; int capacity; int count; }
+    public const uint VEC_DATA     = 0x00;
+    public const uint VEC_CAPACITY = 0x04;
+    public const uint VEC_COUNT    = 0x08;
+
+    // Within playerent (LockdownEdition). These are absolute offsets from
+    // the start of the playerent object in process memory.
+    public const uint FPSENT_O      = 0x0004; // vec3 origin (feet), after physent vtable
+    public const uint FPSENT_HEAD   = 0x03F8; // vec3 head
+    public const uint FPSENT_STATE  = 0x0076; // uint8 state, in physent at +0x72 logical +vtable
+    public const uint FPSENT_TEAM   = 0x030C; // int32 team
+    public const uint FPSENT_NAME   = 0x0205; // char[260] name (we only read 16)
+    public const uint FPSENT_HEALTH = 0x00EC; // int32 health (playerstate subobject base)
 
     // fpsent::state values (AC source: ents.h)
     public const int CS_ALIVE    = 0;

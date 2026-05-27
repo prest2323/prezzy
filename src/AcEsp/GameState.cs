@@ -8,7 +8,8 @@ public sealed class OffsetSanityException : Exception
 public sealed record Player(
     IntPtr Address,
     string Name,
-    Vec3 Pos,
+    Vec3 Origin,
+    Vec3 Head,
     int Health,
     int Team,
     int State)
@@ -29,28 +30,31 @@ public static class GameStateReader
         {
             throw new OffsetSanityException(
                 $"Local player health={local.Health} outside [0..{Offsets.HealthMax}]. " +
-                "Offsets likely don't match this binary build.");
+                $"localPtr=0x{localPtr.ToInt64():X8}. " +
+                "Offsets don't match this binary build.");
         }
 
-        var numPlayers = proc.ReadI32(proc.ResolveModule(Offsets.NUM_PLAYERS));
-        if (!(0 <= numPlayers && numPlayers <= Offsets.NumPlayersMax))
+        // Read bots Vector struct: { data*, capacity, count }
+        var vecAddr = proc.ResolveModule(Offsets.BOTS_VECTOR);
+        var botsData = proc.ReadPtr32(vecAddr + (int)Offsets.VEC_DATA);
+        var botsCount = proc.ReadI32(vecAddr + (int)Offsets.VEC_COUNT);
+        if (!(0 <= botsCount && botsCount <= Offsets.NumPlayersMax))
         {
             throw new OffsetSanityException(
-                $"num_players={numPlayers} outside [0..{Offsets.NumPlayersMax}]. " +
-                "Check NUM_PLAYERS / ENTITY_LIST offsets.");
+                $"bots.count={botsCount} outside [0..{Offsets.NumPlayersMax}]. " +
+                "Check BOTS_VECTOR offset.");
         }
 
-        var entlistPtr = proc.ReadPtr32(proc.ResolveModule(Offsets.ENTITY_LIST));
-        var enemies = new List<Player>(numPlayers);
-        for (int i = 0; i < numPlayers; i++)
+        var enemies = new List<Player>(botsCount);
+        for (int i = 0; i < botsCount; i++)
         {
             IntPtr entPtr;
-            try { entPtr = proc.ReadPtr32(entlistPtr + i * 4); }
+            try { entPtr = proc.ReadPtr32(botsData + i * 4); }
             catch { continue; }
             if (entPtr == IntPtr.Zero) continue;
             if (local is not null && entPtr == local.Address) continue;
             try { enemies.Add(ReadPlayer(proc, entPtr)); }
-            catch { /* skip transient read failure */ }
+            catch { /* skip transient */ }
         }
 
         var view = proc.ReadMat4(proc.ResolveModule(Offsets.VIEW_MATRIX));
@@ -60,10 +64,13 @@ public static class GameStateReader
     private static Player ReadPlayer(AcProcess proc, IntPtr addr)
     {
         var name = proc.ReadCString(addr + (int)Offsets.FPSENT_NAME, 16);
-        var pos = proc.ReadVec3(addr + (int)Offsets.FPSENT_POS);
+        var o = proc.ReadVec3(addr + (int)Offsets.FPSENT_O);
+        var head = proc.ReadVec3(addr + (int)Offsets.FPSENT_HEAD);
         var health = proc.ReadI32(addr + (int)Offsets.FPSENT_HEALTH);
         var team = proc.ReadI32(addr + (int)Offsets.FPSENT_TEAM);
-        var state = proc.ReadI32(addr + (int)Offsets.FPSENT_STATE);
-        return new Player(addr, name, pos, health, team, state);
+        // state is a single byte (uchar)
+        var stateBytes = proc.ReadBytes(addr + (int)Offsets.FPSENT_STATE, 1);
+        var state = stateBytes[0];
+        return new Player(addr, name, o, head, health, team, state);
     }
 }
