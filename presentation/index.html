@@ -3,46 +3,30 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Looking Inside a Running Game — Preston Lukens · W4</title>
+<title>Reading a Game's Memory — Preston Lukens · W4</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght,SOFT@9..144,300..900,0..100&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
 <script src="https://cdn.tailwindcss.com"></script>
 <script>
   tailwind.config = {
-    theme: {
-      extend: {
-        colors: {
-          ink:   '#0F172A',
-          ink2:  '#475569',
-          ink3:  '#94A3B8',
-          rule:  '#E2E8F0',
-          paper: '#FAFAF6',
-          paper2:'#FFFFFF',
-          accent:'#D85416',
-          accent2:'#FEF3EC',
-          accent3:'#7C2D0E',
-          good:  '#15803D',
-          bad:   '#B91C1C',
-        },
-        fontFamily: {
-          display: ['Fraunces', 'serif'],
-          sans:    ['Inter', 'system-ui', 'sans-serif'],
-          mono:    ['JetBrains Mono', 'monospace'],
-        },
+    theme: { extend: {
+      colors: {
+        ink:'#0F172A', ink2:'#475569', ink3:'#94A3B8', rule:'#E2E8F0',
+        paper:'#FAFAF6', paper2:'#FFFFFF', accent:'#D85416', accent2:'#FEF3EC',
+        accent3:'#7C2D0E', good:'#15803D', bad:'#B91C1C',
       },
-    },
+      fontFamily: {
+        display:['Fraunces','serif'], sans:['Inter','system-ui','sans-serif'], mono:['JetBrains Mono','monospace'],
+      },
+    } },
   }
 </script>
 <style>
   html, body { background: #FAFAF6; height: 100%; width: 100%; overflow: hidden; }
   body { font-family: 'Inter', system-ui, sans-serif; color: #0F172A; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
 
-  /* paper noise */
-  body::before {
-    content:''; position:fixed; inset:0; pointer-events:none; opacity:.03; z-index:1000;
-    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='240' height='240'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='1.0' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0'/></filter><rect width='100%25' height='100%25' filter='url(%23n)'/></svg>");
-  }
+  /* (removed feTurbulence noise overlay — it crashed the renderer on some Windows GPU drivers) */
 
   .display { font-family: 'Fraunces', serif; font-variation-settings: 'opsz' 144, 'SOFT' 20; letter-spacing: -0.025em; }
   .display-med { font-family: 'Fraunces', serif; font-variation-settings: 'opsz' 36, 'wght' 500, 'SOFT' 30; }
@@ -52,74 +36,69 @@
   .deck { display: flex; height: 100%; transition: transform 550ms cubic-bezier(.65,.0,.25,1); will-change: transform; }
   .slide { flex: 0 0 100vw; height: 100vh; padding: 6vh 8vw 14vh; position: relative; display: flex; flex-direction: column; overflow: hidden; }
 
-  /* step header */
-  .step {
-    display: inline-flex; align-items: center; gap: 12px;
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 11px; letter-spacing: 0.22em; text-transform: uppercase;
-    color: #94A3B8;
-  }
-  .step .dot { width: 6px; height: 6px; border-radius: 50%; background: #D85416; }
+  .step { display: inline-flex; align-items: center; gap: 12px; font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.22em; text-transform: uppercase; color: #94A3B8; }
+  .step .dot { width: 6px; height: 6px; border-radius: 50%; background: #D85416; animation: blink 2s ease-in-out infinite; }
   .step .num { color: #D85416; font-weight: 700; }
+  @keyframes blink { 0%,100%{opacity:1;} 50%{opacity:.3;} }
 
-  /* nav bar bottom-left */
+  /* nav bar bottom-left — sized for a touchscreen TV */
   .nav-bar {
-    position: fixed; bottom: 3.5vh; left: 4vw;
-    display: flex; align-items: center; gap: 14px; z-index: 100;
+    position: fixed; bottom: 3vh; left: 3vw; display: flex; align-items: center; gap: clamp(12px, 1vw, 18px); z-index: 100;
+    padding: 12px 18px 12px 12px; background: rgba(255,255,255,0.95);
+    border: 1px solid rgba(15,23,42,0.10); border-radius: 999px;
+    box-shadow: 0 8px 30px rgba(15,23,42,0.10), 0 2px 6px rgba(15,23,42,0.06);
   }
   .nav-btn {
-    width: 60px; height: 60px; border-radius: 50%;
-    border: 2px solid #0F172A; background: #FFFFFF; color: #0F172A;
-    font-size: 26px; line-height: 1;
+    width: clamp(64px, 5.2vw, 86px); height: clamp(64px, 5.2vw, 86px); border-radius: 50%;
+    border: 2px solid #0F172A; background: #FFFFFF; color: #0F172A; font-size: clamp(30px, 2.6vw, 40px); line-height: 1;
     cursor: pointer; display: flex; align-items: center; justify-content: center;
-    transition: all 180ms cubic-bezier(.4,0,.2,1);
+    transition: transform 140ms cubic-bezier(.34,1.56,.64,1), background 160ms, color 160ms, box-shadow 160ms;
     touch-action: manipulation; -webkit-tap-highlight-color: transparent; user-select: none;
-    font-family: 'Fraunces', serif; font-variation-settings: 'wght' 500;
+    font-family: 'Fraunces', serif; font-variation-settings: 'wght' 500; flex-shrink: 0;
   }
-  .nav-btn:hover, .nav-btn:active { background: #0F172A; color: #FFFFFF; transform: scale(1.06); }
-  .nav-btn:disabled { opacity: .25; cursor: default; }
-  .nav-btn:disabled:hover { background: #FFFFFF; color: #0F172A; transform: none; }
-  .nav-counter {
-    font-family: 'JetBrains Mono', monospace; font-size: 12px;
-    letter-spacing: .15em; color: #94A3B8; margin-left: 4px; min-width: 64px;
-  }
+  .nav-btn#next { background: #D85416; border-color: #D85416; color: #FFFFFF; box-shadow: 0 6px 18px rgba(216,84,22,0.32); }
+  .nav-btn:hover { transform: scale(1.07); }
+  .nav-btn:active { transform: scale(0.92); }
+  .nav-btn#prev:active { background: #0F172A; color: #FFFFFF; }
+  .nav-btn#next:active { background: #7C2D0E; border-color: #7C2D0E; }
+  .nav-btn:disabled { opacity: .22; cursor: default; }
+  .nav-btn:disabled:hover, .nav-btn:disabled:active { transform: none; }
+  .nav-btn--ghost { width: clamp(52px, 4vw, 64px); height: clamp(52px, 4vw, 64px); font-size: clamp(20px, 1.7vw, 26px); border-color: rgba(15,23,42,0.25); color: #475569; }
+  .nav-btn--ghost:active { background: #0F172A; color: #FFFFFF; border-color: #0F172A; }
+  .nav-counter { font-family: 'JetBrains Mono', monospace; font-size: clamp(13px, 1vw, 16px); letter-spacing: .14em; color: #94A3B8; margin: 0 6px 0 4px; min-width: 56px; white-space: nowrap; }
   .nav-counter b { color: #D85416; font-weight: 700; }
 
-  /* corner brand */
-  .corner {
-    position: fixed; top: 3.5vh; right: 4vw;
-    font-family: 'JetBrains Mono', monospace; font-size: 10px;
-    letter-spacing: .2em; text-transform: uppercase; color: #94A3B8; z-index: 50;
-  }
+  .progress { position: fixed; top: 0; left: 0; right: 0; height: 5px; z-index: 200; background: rgba(15,23,42,0.06); }
+  .progress .fill { height: 100%; width: 0%; background: linear-gradient(90deg, #D85416, #F0772F); transition: width 550ms cubic-bezier(.65,0,.25,1); box-shadow: 0 0 12px rgba(216,84,22,0.5); }
+
+  /* overview */
+  .overview { position: fixed; inset: 0; z-index: 300; background: #FAFAF6; padding: 5vh 5vw; overflow-y: auto; opacity: 0; pointer-events: none; transition: opacity 240ms ease; }
+  .overview.open { opacity: 1; pointer-events: auto; }
+  .overview-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 4vh; }
+  .overview-head h2 { font-family: 'Fraunces', serif; font-variation-settings: 'opsz' 60, 'wght' 500; font-size: clamp(28px, 3.5vw, 48px); }
+  .overview-head .close { font-family: 'JetBrains Mono', monospace; font-size: 12px; letter-spacing: .15em; text-transform: uppercase; color: #475569; border: 2px solid #0F172A; border-radius: 999px; padding: 12px 22px; cursor: pointer; background: #fff; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+  .overview-head .close:active { background: #0F172A; color: #fff; }
+  .overview-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 18px; }
+  .ov-tile { text-align: left; background: #FFFFFF; border: 2px solid #E2E8F0; border-radius: 10px; padding: 20px; cursor: pointer; position: relative; min-height: 120px; display: flex; flex-direction: column; gap: 9px; transition: transform 160ms cubic-bezier(.34,1.56,.64,1), border-color 160ms, box-shadow 160ms; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+  .ov-tile:active { transform: scale(0.97); }
+  .ov-tile:hover { border-color: #D85416; box-shadow: 0 10px 24px rgba(15,23,42,0.10); transform: translateY(-3px); }
+  .ov-tile.current { border-color: #D85416; background: #FEF3EC; }
+  .ov-tile .ov-num { font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: .2em; font-weight: 700; color: #D85416; }
+  .ov-tile .ov-title { font-family: 'Fraunces', serif; font-variation-settings: 'opsz' 36, 'wght' 500; font-size: 18px; color: #0F172A; line-height: 1.2; }
+  .ov-tile .ov-kind { margin-top: auto; font-family: 'JetBrains Mono', monospace; font-size: 9px; letter-spacing: .15em; text-transform: uppercase; color: #94A3B8; }
+  .ov-tile.current .ov-kind { color: #7C2D0E; }
+
+  .corner { position: fixed; top: 3.5vh; right: 4vw; font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: .2em; text-transform: uppercase; color: #94A3B8; z-index: 50; }
   .corner b { color: #D85416; font-weight: 700; }
-  .keyhint {
-    position: fixed; bottom: 4vh; right: 4vw;
-    font-family: 'JetBrains Mono', monospace; font-size: 10px;
-    letter-spacing: .2em; text-transform: uppercase; color: #94A3B8; opacity: .7; z-index: 100;
-  }
+  .keyhint { position: fixed; bottom: 4vh; right: 4vw; font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: .2em; text-transform: uppercase; color: #94A3B8; opacity: .7; z-index: 100; }
   .keyhint kbd { display: inline-block; padding: 2px 6px; border: 1px solid #E2E8F0; border-radius: 3px; color: #475569; margin: 0 2px; }
 
-  /* i used this callout */
-  .i-used {
-    display: inline-flex; align-items: center; gap: 12px;
-    background: #FEF3EC; color: #7C2D0E;
-    padding: 14px 20px; border-radius: 6px; border-left: 4px solid #D85416;
-    font-family: 'Inter', sans-serif; font-weight: 500;
-    font-size: clamp(15px, 1.15vw, 18px);
-    margin-top: 24px; max-width: 56ch; line-height: 1.45;
-  }
+  .i-used { display: inline-flex; align-items: center; gap: 12px; background: #FEF3EC; color: #7C2D0E; padding: 14px 20px; border-radius: 6px; border-left: 4px solid #D85416; font-family: 'Inter', sans-serif; font-weight: 500; font-size: clamp(15px, 1.15vw, 18px); margin-top: 20px; max-width: 56ch; line-height: 1.45; }
   .i-used::before { content: '↳'; color: #D85416; font-family: 'JetBrains Mono', monospace; font-size: 1.3em; flex-shrink: 0; font-weight: 700; }
-  .i-used b {
-    color: #D85416; font-weight: 700; text-transform: uppercase;
-    font-size: 0.7em; letter-spacing: 0.18em;
-    font-family: 'JetBrains Mono', monospace; margin-right: 6px;
-  }
+  .i-used b { color: #D85416; font-weight: 700; text-transform: uppercase; font-size: 0.7em; letter-spacing: 0.18em; font-family: 'JetBrains Mono', monospace; margin-right: 6px; }
 
-  /* animated reveals */
   .slide:not(.active) .reveal { opacity: 0; transform: translateY(12px); }
-  .slide.active .reveal {
-    animation: rise 600ms cubic-bezier(.2,.7,.2,1) both;
-  }
+  .slide.active .reveal { animation: rise 600ms cubic-bezier(.2,.7,.2,1) both; }
   .slide.active .reveal:nth-child(1) { animation-delay: 80ms; }
   .slide.active .reveal:nth-child(2) { animation-delay: 180ms; }
   .slide.active .reveal:nth-child(3) { animation-delay: 280ms; }
@@ -127,210 +106,101 @@
   .slide.active .reveal:nth-child(5) { animation-delay: 480ms; }
   @keyframes rise { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
 
-  /* ─── INTERACTIVES ─── */
+  /* reusable touch button */
+  .btn { font-family:'JetBrains Mono',monospace; font-size:12px; letter-spacing:.1em; text-transform:uppercase; font-weight:700; padding:14px 22px; border-radius:7px; border:2px solid #0F172A; background:#fff; color:#0F172A; cursor:pointer; touch-action:manipulation; -webkit-tap-highlight-color:transparent; transition: transform 140ms cubic-bezier(.34,1.56,.64,1), background 160ms, color 160ms; white-space:nowrap; }
+  .btn:hover { transform: translateY(-2px); }
+  .btn:active { transform: scale(.94); }
+  .btn--accent { background:#D85416; border-color:#D85416; color:#fff; box-shadow:0 4px 14px rgba(216,84,22,.3); }
+  .btn--accent:active { background:#7C2D0E; border-color:#7C2D0E; }
+
+  /* interactive panel */
+  .interactive { background: #FFFFFF; border: 2px solid #0F172A; padding: 28px 32px; border-radius: 8px; position: relative; }
+  .interactive::before { content: attr(data-hint); position: absolute; top: -12px; left: 20px; background: #FAFAF6; padding: 0 10px; font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.18em; color: #D85416; font-weight: 700; }
 
   /* offset slider */
-  .interactive { background: #FFFFFF; border: 2px solid #0F172A; padding: 32px 36px; border-radius: 8px; position: relative; }
-  .interactive::before {
-    content: '◉ TOUCH / DRAG TO PLAY'; position: absolute; top: -12px; left: 20px;
-    background: #FAFAF6; padding: 0 10px;
-    font-family: 'JetBrains Mono', monospace; font-size: 10px;
-    letter-spacing: 0.18em; color: #D85416; font-weight: 700;
-  }
-  .mem-bar {
-    position: relative; height: 60px; background: #F1F5F9; border: 1px solid #E2E8F0;
-    border-radius: 4px; margin: 36px 0 18px;
-  }
-  .mem-bar .ruler {
-    position: absolute; bottom: -22px; left: 0; right: 0; display: flex; justify-content: space-between;
-    font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #94A3B8; letter-spacing: 0.08em;
-  }
-  .mem-bar .base-marker, .mem-bar .target-marker {
-    position: absolute; top: -10px; bottom: -10px; width: 3px; background: #0F172A;
-    transition: left 280ms cubic-bezier(.65,0,.25,1);
-  }
+  .mem-bar { position: relative; height: 60px; background: #F1F5F9; border: 1px solid #E2E8F0; border-radius: 4px; margin: 36px 0 18px; }
+  .mem-bar .ruler { position: absolute; bottom: -22px; left: 0; right: 0; display: flex; justify-content: space-between; font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #94A3B8; letter-spacing: 0.08em; }
+  .mem-bar .base-marker, .mem-bar .target-marker { position: absolute; top: -10px; bottom: -10px; width: 3px; background: #0F172A; transition: left 280ms cubic-bezier(.65,0,.25,1); }
   .mem-bar .target-marker { background: #D85416; }
-  .mem-bar .base-marker::after, .mem-bar .target-marker::after {
-    content: attr(data-label); position: absolute; top: -22px; left: 50%; transform: translateX(-50%);
-    font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.12em;
-    color: #0F172A; white-space: nowrap; font-weight: 700; text-transform: uppercase;
-  }
+  .mem-bar .base-marker::after, .mem-bar .target-marker::after { content: attr(data-label); position: absolute; top: -22px; left: 50%; transform: translateX(-50%); font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.12em; color: #0F172A; white-space: nowrap; font-weight: 700; text-transform: uppercase; }
   .mem-bar .target-marker::after { color: #D85416; }
-  .mem-bar .offset-band {
-    position: absolute; top: 14px; bottom: 14px; background: #FEF3EC;
-    border-left: 2px dashed #D85416; border-right: 2px dashed #D85416;
-    transition: left 280ms cubic-bezier(.65,0,.25,1), width 280ms cubic-bezier(.65,0,.25,1);
-  }
-  .mem-bar .offset-band::after {
-    content: 'OFFSET = 0x18AC00 · DOESN\'T CHANGE'; position: absolute;
-    top: 50%; left: 50%; transform: translate(-50%, -50%);
-    font-family: 'JetBrains Mono', monospace; font-size: 11px;
-    color: #7C2D0E; letter-spacing: 0.1em; white-space: nowrap; font-weight: 700;
-  }
-  .controls { margin-top: 48px; display: flex; flex-direction: column; gap: 14px; }
-  .control-row { display: grid; grid-template-columns: 140px 1fr 130px; align-items: center; gap: 18px; }
-  .ctrl-label { font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #475569; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 700; }
-  .ctrl-value { font-family: 'JetBrains Mono', monospace; font-size: 15px; color: #D85416; text-align: right; font-weight: 700; }
-  input[type="range"] { -webkit-appearance: none; width: 100%; background: transparent; height: 32px; }
-  input[type="range"]::-webkit-slider-runnable-track { height: 3px; background: #E2E8F0; border-radius: 2px; }
-  input[type="range"]::-moz-range-track { height: 3px; background: #E2E8F0; border-radius: 2px; }
-  input[type="range"]::-webkit-slider-thumb {
-    -webkit-appearance: none; width: 28px; height: 28px; border-radius: 50%;
-    background: #D85416; border: 3px solid #FFFFFF; margin-top: -13px; cursor: pointer;
-    box-shadow: 0 2px 10px rgba(216,84,22,0.35);
-  }
-  input[type="range"]::-moz-range-thumb {
-    width: 28px; height: 28px; border-radius: 50%; background: #D85416; border: 3px solid #FFFFFF;
-    cursor: pointer; box-shadow: 0 2px 10px rgba(216,84,22,0.35);
-  }
-  .formula {
-    margin-top: 26px; padding-top: 22px; border-top: 1px solid #E2E8F0;
-    font-family: 'JetBrains Mono', monospace; font-size: 14px;
-    display: grid; grid-template-columns: max-content 1fr; gap: 8px 18px; color: #475569;
-  }
+  .mem-bar .offset-band { position: absolute; top: 14px; bottom: 14px; background: #FEF3EC; border-left: 2px dashed #D85416; border-right: 2px dashed #D85416; transition: left 280ms cubic-bezier(.65,0,.25,1), width 280ms cubic-bezier(.65,0,.25,1); }
+  .mem-bar .offset-band::after { content: 'OFFSET · FIXED'; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); font-family: 'JetBrains Mono', monospace; font-size: 10px; color: #7C2D0E; letter-spacing: 0.08em; white-space: nowrap; font-weight: 700; }
+  .controls { margin-top: 30px; display: flex; flex-direction: column; gap: 14px; }
+  .control-row { display: grid; grid-template-columns: 110px minmax(0,1fr) 108px; align-items: center; gap: 14px; max-width: 100%; }
+  .ctrl-label { font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #475569; letter-spacing: 0.1em; text-transform: uppercase; font-weight: 700; }
+  .ctrl-value { font-family: 'JetBrains Mono', monospace; font-size: 14px; color: #D85416; text-align: right; font-weight: 700; white-space: nowrap; }
+  input[type="range"] { -webkit-appearance: none; appearance: none; width: 100%; min-width: 0; background: transparent; height: 36px; touch-action: manipulation; }
+  input[type="range"]::-webkit-slider-runnable-track { height: 4px; background: #E2E8F0; border-radius: 2px; }
+  input[type="range"]::-moz-range-track { height: 4px; background: #E2E8F0; border-radius: 2px; }
+  input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 30px; height: 30px; border-radius: 50%; background: #D85416; border: 3px solid #FFFFFF; margin-top: -13px; cursor: pointer; box-shadow: 0 2px 10px rgba(216,84,22,0.4); }
+  input[type="range"]::-moz-range-thumb { width: 30px; height: 30px; border-radius: 50%; background: #D85416; border: 3px solid #FFFFFF; cursor: pointer; box-shadow: 0 2px 10px rgba(216,84,22,0.4); }
+  .formula { margin-top: 24px; padding-top: 20px; border-top: 1px solid #E2E8F0; font-family: 'JetBrains Mono', monospace; font-size: 14px; display: grid; grid-template-columns: max-content 1fr; gap: 8px 18px; color: #475569; }
   .formula b { color: #0F172A; font-weight: 700; }
   .formula .res { color: #D85416; font-weight: 700; }
 
+  /* console */
+  .console { background: #0F172A; color: #FAFAF6; padding: 20px 24px; border-radius: 6px; font-family: 'JetBrains Mono', monospace; font-size: 14px; line-height: 1.7; }
+  .console .ok { color: #6EE7B7; } .console .bad { color: #FCA5A5; font-weight: 700; } .console .meta { color: #64748B; }
+
+  /* numbered chain (animated) */
+  .chain { display: flex; flex-direction: column; gap: 9px; max-width: 480px; }
+  .chain-step { background: #FFFFFF; border: 2px solid #E2E8F0; padding: 15px 22px; border-radius: 6px; position: relative; transition: border-color 220ms, box-shadow 220ms, transform 220ms, background 220ms; }
+  .chain-step.lit { border-color: #D85416; box-shadow: 0 6px 18px rgba(216,84,22,0.22); transform: translateX(6px); background:#FFF9F4; }
+  .chain-step.final.lit { background:#FEF3EC; }
+  .chain-step .lbl { font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.15em; text-transform: uppercase; color: #D85416; margin-bottom: 4px; font-weight: 700; }
+  .chain-step .val { font-family: 'Fraunces', serif; font-variation-settings: 'opsz' 36, 'wght' 500; font-size: 18px; color: #0F172A; line-height: 1.2; }
+  .chain-arrow { font-family: 'JetBrains Mono', monospace; color: #D85416; font-size: 12px; font-weight: 700; text-align: center; line-height: 0.5; }
+
   /* matrix grid */
-  .matrix-toggle { display: flex; gap: 0; margin-bottom: 22px; }
-  .matrix-toggle button {
-    background: #FFFFFF; border: 2px solid #0F172A; color: #0F172A;
-    font-family: 'JetBrains Mono', monospace; font-size: 11px;
-    letter-spacing: 0.15em; text-transform: uppercase; padding: 14px 22px;
-    cursor: pointer; font-weight: 700; touch-action: manipulation;
-    -webkit-tap-highlight-color: transparent; transition: all 200ms;
-  }
-  .matrix-toggle button:first-child { border-radius: 3px 0 0 3px; }
-  .matrix-toggle button:last-child { border-radius: 0 3px 3px 0; border-left: none; }
+  .matrix-toggle { display: flex; gap: 0; margin-bottom: 18px; }
+  .matrix-toggle button { background: #FFFFFF; border: 2px solid #0F172A; color: #0F172A; font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; padding: 13px 18px; cursor: pointer; font-weight: 700; touch-action: manipulation; -webkit-tap-highlight-color: transparent; transition: all 200ms; flex:1; }
+  .matrix-toggle button:first-child { border-radius: 5px 0 0 5px; }
+  .matrix-toggle button:last-child { border-radius: 0 5px 5px 0; border-left: none; }
   .matrix-toggle button.active { background: #0F172A; color: #FFFFFF; }
-  .matrix-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; font-family: 'JetBrains Mono', monospace; font-size: 15px; margin-bottom: 20px; }
-  .matrix-grid .cell {
-    background: #F1F5F9; border: 1px solid #E2E8F0; padding: 16px 0; text-align: center;
-    color: #475569; position: relative; transition: all 220ms; font-weight: 500;
-  }
-  .matrix-grid .cell.hl {
-    background: #D85416; border-color: #D85416; color: #FFFFFF; font-weight: 700;
-    box-shadow: 0 4px 12px rgba(216,84,22,0.3);
-  }
+  .matrix-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; font-family: 'JetBrains Mono', monospace; font-size: 15px; margin-bottom: 14px; }
+  .matrix-grid .cell { background: #F1F5F9; border: 1px solid #E2E8F0; padding: 12px 0; text-align: center; color: #475569; position: relative; transition: all 220ms; font-weight: 500; }
+  .matrix-grid .cell.hl { background: #D85416; border-color: #D85416; color: #FFFFFF; font-weight: 700; box-shadow: 0 4px 12px rgba(216,84,22,0.3); }
   .matrix-grid .cell .idx { position: absolute; top: 3px; left: 5px; font-size: 9px; color: #94A3B8; font-weight: 400; }
   .matrix-grid .cell.hl .idx { color: #FFFFFF; opacity: 0.7; }
-  .matrix-result {
-    background: #F8FAFC; border: 2px solid #0F172A; padding: 18px 22px; border-radius: 6px;
-    font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #475569; line-height: 1.6;
-  }
-  .matrix-result .computed { color: #D85416; font-weight: 700; }
-  .matrix-result .verdict { margin-top: 10px; font-size: 12px; letter-spacing: 0.15em; text-transform: uppercase; font-weight: 700; }
-  .matrix-result .verdict.good { color: #15803D; }
-  .matrix-result .verdict.bad { color: #B91C1C; }
-
-  /* mailbox row */
-  .mailboxes { display: flex; gap: 4px; width: 100%; }
-  .mailbox {
-    flex: 1; aspect-ratio: 1 / 1.3; border: 2px solid #0F172A; background: #FFFFFF;
-    display: flex; flex-direction: column; align-items: center; justify-content: center;
-    font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #94A3B8;
-    position: relative; border-radius: 4px;
-  }
-  .mailbox .byte { color: #475569; font-weight: 500; }
-  .mailbox .addr {
-    position: absolute; bottom: -22px; left: 0; right: 0; text-align: center;
-    font-size: 9px; color: #94A3B8; letter-spacing: 0.06em;
-  }
-  .mailbox.hit { background: #D85416; border-color: #D85416; }
-  .mailbox.hit .byte { color: #FFFFFF; font-weight: 700; }
-  .mailbox.hit .addr { color: #D85416; font-weight: 700; }
-  .mailbox.hit::before {
-    content: '↓'; position: absolute; top: -22px; left: 50%; transform: translateX(-50%);
-    color: #D85416; font-weight: 700; font-size: 14px;
-  }
-
-  /* console */
-  .console {
-    background: #0F172A; color: #FAFAF6; padding: 22px 26px; border-radius: 6px;
-    font-family: 'JetBrains Mono', monospace; font-size: 14px; line-height: 1.7;
-  }
-  .console .ok { color: #6EE7B7; }
-  .console .bad { color: #FCA5A5; font-weight: 700; }
-  .console .meta { color: #64748B; }
-
-  /* CPU + RAM scene */
-  .computer-scene {
-    width: 100%; max-width: 540px; aspect-ratio: 1.4 / 1;
-    margin: 0 auto;
-  }
-
-  /* chain step */
-  .chain { display: flex; flex-direction: column; gap: 12px; max-width: 460px; }
-  .chain-step {
-    background: #FFFFFF; border: 2px solid #0F172A; padding: 16px 22px;
-    border-radius: 6px; position: relative;
-  }
-  .chain-step.final { border-color: #D85416; background: #FEF3EC; }
-  .chain-step .lbl {
-    font-family: 'JetBrains Mono', monospace; font-size: 10px;
-    letter-spacing: 0.15em; text-transform: uppercase; color: #D85416;
-    margin-bottom: 4px; font-weight: 700;
-  }
-  .chain-step .val { font-family: 'Fraunces', serif; font-variation-settings: 'opsz' 36, 'wght' 500; font-size: 19px; color: #0F172A; }
-  .chain-step.final .val { color: #7C2D0E; }
-  .chain-arrow {
-    font-family: 'JetBrains Mono', monospace; color: #D85416; font-size: 12px; font-weight: 700;
-    text-align: center;
-  }
+  .verdict { font-family:'JetBrains Mono',monospace; margin-top: 10px; font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 700; }
+  .verdict.good { color: #15803D; } .verdict.bad { color: #B91C1C; }
+  #mBoxG { transition: transform 600ms cubic-bezier(.65,0,.25,1); }
 
   /* AI split */
   .ai-split { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
-  .ai-split .col h3 {
-    font-family: 'JetBrains Mono', monospace; font-size: 11px;
-    letter-spacing: 0.18em; text-transform: uppercase; margin-bottom: 12px; font-weight: 700;
-  }
-  .ai-split .ai h3 { color: #94A3B8; }
-  .ai-split .me h3 { color: #D85416; }
+  .ai-split .col h3 { font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.18em; text-transform: uppercase; margin-bottom: 12px; font-weight: 700; }
+  .ai-split .ai h3 { color: #94A3B8; } .ai-split .me h3 { color: #D85416; }
   .ai-split ul { list-style: none; display: grid; gap: 8px; }
-  .ai-split li {
-    font-size: 15px; color: #475569; line-height: 1.45; padding-left: 18px; position: relative;
-  }
+  .ai-split li { font-size: 15px; color: #475569; line-height: 1.45; padding-left: 18px; position: relative; }
   .ai-split li::before { content: '·'; position: absolute; left: 4px; color: #D85416; font-weight: 700; }
 
-  /* stats */
-  .stats-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
-  .stat { padding: 16px 18px; border-left: 3px solid #D85416; background: #FEF3EC; border-radius: 0 4px 4px 0; }
-  .stat .lbl {
-    font-family: 'JetBrains Mono', monospace; font-size: 10px;
-    letter-spacing: 0.15em; text-transform: uppercase; color: #7C2D0E; margin-bottom: 4px; font-weight: 600;
-  }
+  .stats-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .stat { padding: 14px 16px; border-left: 3px solid #D85416; background: #FEF3EC; border-radius: 0 4px 4px 0; }
+  .stat .lbl { font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; color: #7C2D0E; margin-bottom: 4px; font-weight: 600; }
   .stat .val { font-family: 'Fraunces', serif; font-variation-settings: 'opsz' 36, 'wght' 600; font-size: 26px; color: #0F172A; }
 
-  /* demo frame */
-  .demo-frame {
-    border: 2px solid #0F172A; border-radius: 8px; aspect-ratio: 16 / 10;
-    background: #FFFFFF; position: relative; overflow: hidden;
-    display: flex; align-items: center; justify-content: center;
-  }
-  .demo-frame .placeholder {
-    text-align: center; color: #94A3B8;
-    font-family: 'JetBrains Mono', monospace; font-size: 11px;
-    letter-spacing: 0.15em; text-transform: uppercase; line-height: 2;
-  }
-  .demo-frame .placeholder .key {
-    display: inline-block; padding: 2px 7px; border: 1px solid #D85416;
-    color: #D85416; border-radius: 3px; margin: 0 4px; font-weight: 700;
-  }
+  .demo-frame { border: 2px solid #0F172A; border-radius: 8px; aspect-ratio: 16 / 10; background: #FFFFFF; position: relative; overflow: hidden; display: flex; align-items: center; justify-content: center; }
 
-  /* takeaway */
-  .takeaway {
-    padding-left: 22px; border-left: 4px solid #D85416;
-    font-family: 'Fraunces', serif; font-variation-settings: 'opsz' 96, 'wght' 400, 'SOFT' 50;
-    font-style: italic; line-height: 1.3; color: #0F172A;
-  }
+  .ba-card { background: #FFFFFF; border: 2px solid; border-radius: 8px; padding: 18px 22px; }
+  .ba-card .ba-tag { font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 700; margin-bottom: 8px; }
+  .ba-card .ba-val { font-family: 'JetBrains Mono', monospace; font-size: 15px; color: #475569; }
 
-  /* layouts */
+  .takeaway { padding-left: 22px; border-left: 4px solid #D85416; font-family: 'Fraunces', serif; font-variation-settings: 'opsz' 96, 'wght' 400, 'SOFT' 50; font-style: italic; line-height: 1.3; color: #0F172A; }
   .grow { flex: 1; display: flex; flex-direction: column; }
+
+  /* shared animation helpers */
+  @keyframes cellpulse { 0%,100%{opacity:1;} 50%{opacity:.4;} }
+  .pulse-cell { animation: cellpulse 1.5s ease-in-out infinite; }
+  @keyframes shake { 0%,100%{transform:translateX(0);} 20%{transform:translateX(-4px);} 60%{transform:translateX(4px);} }
+  .shake { animation: shake 220ms ease 2; }
+  @keyframes floaty { 0%,100%{transform:translateY(0);} 50%{transform:translateY(-8px);} }
+  .floaty { animation: floaty 5s ease-in-out infinite; }
 </style>
 </head>
 <body>
 
-<div class="corner"><b>Looking inside a running game</b> · Preston Lukens · W4</div>
+<div class="corner"><b>Reading a game's memory</b> · Preston Lukens · W4</div>
 
 <div class="stage">
 <div class="deck" id="deck">
@@ -339,80 +209,103 @@
   <article class="slide active" data-i="1">
     <div class="grow flex items-center justify-center text-center">
       <div class="space-y-8">
-        <div class="step reveal justify-center"><span class="dot"></span><span>AP CSP · Independent project · Option B</span></div>
-        <h1 class="display reveal" style="font-size: clamp(56px, 9vw, 144px); font-weight: 600; line-height: 0.95;">
-          Looking inside<br>a running <em>game</em>.
+        <div class="step reveal justify-center"><span class="dot"></span><span>AP CSP · End-of-year project · Preston Lukens · W4</span></div>
+        <h1 class="display reveal floaty" style="font-size: clamp(52px, 8.5vw, 130px); font-weight: 600; line-height: 0.95;">
+          Reading a game's<br><em>memory</em>.
         </h1>
-        <p class="reveal text-slate-600 max-w-2xl mx-auto" style="font-size: clamp(20px, 1.7vw, 26px); line-height: 1.5;">
-          How I taught one program to read another program's mind —
-          and built a working tool while learning <em>how computers actually think</em>.
+        <p class="reveal text-slate-600 max-w-2xl mx-auto" style="font-size: clamp(19px, 1.6vw, 25px); line-height: 1.5;">
+          I built a program that looks inside a running game and draws boxes on the enemies — just by reading the game's <em>memory</em>. First I'll teach you what memory is. Then I'll show you how I used it.
         </p>
-        <div class="reveal flex items-center justify-center gap-8 text-slate-400 font-mono text-xs tracking-widest uppercase">
-          <span>Preston Lukens</span>
-          <span class="text-accent">·</span>
-          <span>Period W4</span>
-          <span class="text-accent">·</span>
-          <span>4 class days</span>
+        <div class="reveal flex items-center justify-center gap-4 text-slate-400 font-mono text-xs tracking-widest uppercase">
+          <span>What I wished I understood</span><span class="text-accent">·</span><span>so I went and found out</span>
+        </div>
+        <div class="reveal flex items-center justify-center gap-5 pt-2">
+          <button class="btn btn--accent" id="fsBtn" style="padding:16px 30px; font-size:13px;">⛶ Enter fullscreen</button>
+          <span class="text-slate-400 font-mono text-[11px] tracking-widest uppercase">then tap ›  or swipe</span>
         </div>
       </div>
     </div>
   </article>
 
-  <!-- ───── 2: WHAT MAKES A COMPUTER RUN ───── -->
+  <!-- ───── 2: WHY — ESP TOGGLE ───── -->
   <article class="slide" data-i="2">
-    <div class="step reveal"><span class="dot"></span><span class="num">Quick foundation</span><span>·</span><span>Step 1 of 5</span></div>
+    <div class="step reveal"><span class="dot"></span><span class="num">Part 1 — Why</span><span>·</span><span>The question I picked</span></div>
     <div class="grow grid grid-cols-2 gap-16 items-center mt-4">
       <div class="space-y-6 reveal">
-        <h2 class="display" style="font-size: clamp(40px, 5.5vw, 80px); font-weight: 500; line-height: 1; letter-spacing: -0.02em;">
-          A computer runs<br>on <em>two things</em>.
+        <h2 class="display" style="font-size: clamp(38px, 5vw, 74px); font-weight: 500; line-height: 1; letter-spacing: -0.02em;">
+          How does a cheat<br>see players<br><em>through walls?</em>
         </h2>
-        <div class="space-y-5 text-lg text-slate-600 leading-relaxed">
-          <p><strong class="text-ink">The CPU</strong> is the worker. It reads instructions and does math, billions of times per second. But it can only hold a tiny amount of data at once.</p>
-          <p><strong class="text-ink">The RAM</strong> is the workspace. A huge area where the CPU can quickly read and write data. Every running program lives here while it's running.</p>
+        <p class="text-lg text-slate-600 leading-relaxed">
+          I always wondered how game hacks know exactly where everyone is. It isn't magic — the game itself already stores every player's position. It's all sitting in <strong class="text-ink">memory</strong>.
+        </p>
+        <p class="text-lg text-slate-600 leading-relaxed">I wanted to learn how a <em>second</em> program could reach in and read it. <strong class="text-ink">Try the button →</strong></p>
+        <div class="i-used"><span><b>CS connection →</b>operating systems, computer memory, and cybersecurity.</span></div>
+      </div>
+      <div class="reveal interactive" data-hint="◉ TAP TO TRY">
+        <svg viewBox="0 0 420 280" class="w-full" style="aspect-ratio:3/2;">
+          <line x1="20" y1="248" x2="400" y2="248" stroke="#CBD5E1" stroke-width="1.5"/>
+          <!-- YOU -->
+          <g><circle cx="72" cy="212" r="11" fill="#0F172A"/><rect x="61" y="223" width="22" height="26" rx="5" fill="#0F172A"/>
+          <text x="72" y="270" text-anchor="middle" font-family="JetBrains Mono" font-size="10" fill="#0F172A" font-weight="700">YOU</text></g>
+          <!-- wall -->
+          <rect x="198" y="78" width="36" height="170" fill="#475569"/>
+          <g stroke="#334155" stroke-width="1"><line x1="198" y1="106" x2="234" y2="106"/><line x1="198" y1="134" x2="234" y2="134"/><line x1="198" y1="162" x2="234" y2="162"/><line x1="198" y1="190" x2="234" y2="190"/><line x1="216" y1="78" x2="216" y2="248"/></g>
+          <text x="216" y="68" text-anchor="middle" font-family="JetBrains Mono" font-size="9" fill="#64748B" letter-spacing="1">WALL</text>
+          <!-- enemy behind wall -->
+          <g id="enemyHidden" style="transition:opacity 400ms;"><circle cx="304" cy="200" r="12" fill="#CBD5E1"/><rect x="292" y="212" width="24" height="36" rx="6" fill="#CBD5E1"/></g>
+          <!-- ESP overlay -->
+          <g id="espBox" opacity="0" style="transition:opacity 450ms;">
+            <line x1="74" y1="218" x2="304" y2="216" stroke="#D85416" stroke-width="1.4" stroke-dasharray="5,4"/>
+            <rect x="286" y="184" width="36" height="68" fill="none" stroke="#D85416" stroke-width="2.5"/>
+            <rect x="278" y="170" width="62" height="14" fill="#D85416"/>
+            <text x="281" y="180" font-family="JetBrains Mono" font-size="8" fill="#fff" font-weight="700">enemy 92hp</text>
+          </g>
+        </svg>
+        <div class="flex items-center justify-between mt-3 gap-3">
+          <div class="font-mono text-xs text-slate-500" id="espStatus">The wall hides the enemy.</div>
+          <button class="btn btn--accent" id="espToggle">Turn ESP on</button>
+        </div>
+      </div>
+    </div>
+  </article>
+
+  <!-- ───── 3: WHAT IS MEMORY — animated bus ───── -->
+  <article class="slide" data-i="3">
+    <div class="step reveal"><span class="dot"></span><span class="num">Part 2 — The idea</span><span>·</span><span>First: what is memory?</span></div>
+    <div class="grow grid grid-cols-2 gap-16 items-center mt-4">
+      <div class="space-y-5 reveal">
+        <h2 class="display" style="font-size: clamp(38px, 5vw, 74px); font-weight: 500; line-height: 1; letter-spacing: -0.02em;">
+          A computer is just<br>a <em>brain</em> and a<br><em>notebook</em>.
+        </h2>
+        <div class="space-y-4 text-lg text-slate-600 leading-relaxed">
+          <p><strong class="text-ink">The CPU</strong> is the brain — it does the thinking, billions of times a second.</p>
+          <p><strong class="text-ink">The RAM</strong> is the notebook — where the CPU writes down everything it's working on right now.</p>
+          <p>Your health, your ammo, every enemy's position: all just <em>numbers in that notebook.</em> <span class="text-accent font-medium">Watch the CPU keep reading them →</span></p>
         </div>
       </div>
       <div class="reveal">
         <svg viewBox="0 0 400 280" class="w-full h-auto">
-          <!-- CPU -->
           <g>
             <rect x="40" y="80" width="120" height="120" rx="10" fill="#0F172A" stroke="#0F172A" stroke-width="2"/>
             <text x="100" y="135" text-anchor="middle" font-family="Inter" font-size="22" font-weight="700" fill="#FAFAF6">CPU</text>
             <text x="100" y="158" text-anchor="middle" font-family="Inter" font-size="10" fill="#94A3B8" letter-spacing="1">THE BRAIN</text>
-            <!-- pins -->
-            <g fill="#0F172A">
-              <rect x="40" y="60" width="6" height="20"/><rect x="60" y="60" width="6" height="20"/>
-              <rect x="80" y="60" width="6" height="20"/><rect x="100" y="60" width="6" height="20"/>
-              <rect x="120" y="60" width="6" height="20"/><rect x="140" y="60" width="6" height="20"/>
-            </g>
-            <g fill="#0F172A">
-              <rect x="40" y="200" width="6" height="20"/><rect x="60" y="200" width="6" height="20"/>
-              <rect x="80" y="200" width="6" height="20"/><rect x="100" y="200" width="6" height="20"/>
-              <rect x="120" y="200" width="6" height="20"/><rect x="140" y="200" width="6" height="20"/>
-            </g>
+            <g fill="#0F172A"><rect x="40" y="60" width="6" height="20"/><rect x="60" y="60" width="6" height="20"/><rect x="80" y="60" width="6" height="20"/><rect x="100" y="60" width="6" height="20"/><rect x="120" y="60" width="6" height="20"/><rect x="140" y="60" width="6" height="20"/></g>
+            <g fill="#0F172A"><rect x="40" y="200" width="6" height="20"/><rect x="60" y="200" width="6" height="20"/><rect x="80" y="200" width="6" height="20"/><rect x="100" y="200" width="6" height="20"/><rect x="120" y="200" width="6" height="20"/><rect x="140" y="200" width="6" height="20"/></g>
           </g>
-          <!-- bus -->
-          <g stroke="#D85416" stroke-width="3" fill="none">
-            <line x1="160" y1="140" x2="240" y2="140"/>
-          </g>
-          <polygon points="240,140 232,135 232,145" fill="#D85416"/>
-          <text x="200" y="130" text-anchor="middle" font-family="JetBrains Mono" font-size="9" fill="#D85416" font-weight="700" letter-spacing="1">READS / WRITES</text>
-          <!-- RAM -->
+          <g stroke="#E2E8F0" stroke-width="3" fill="none"><line x1="160" y1="140" x2="240" y2="140"/></g>
+          <text x="200" y="128" text-anchor="middle" font-family="JetBrains Mono" font-size="9" fill="#D85416" font-weight="700" letter-spacing="1">READS</text>
+          <!-- animated byte on the bus -->
+          <g id="busByte"><rect x="-14" y="133" width="28" height="14" rx="3" fill="#D85416"/><text id="busByteText" x="0" y="143" text-anchor="middle" font-family="JetBrains Mono" font-size="8" fill="#fff" font-weight="700">5C</text></g>
           <g>
             <rect x="240" y="60" width="120" height="160" rx="6" fill="#FFFFFF" stroke="#0F172A" stroke-width="2"/>
             <text x="300" y="90" text-anchor="middle" font-family="Inter" font-size="22" font-weight="700" fill="#0F172A">RAM</text>
             <text x="300" y="108" text-anchor="middle" font-family="Inter" font-size="9" fill="#94A3B8" letter-spacing="1">THE NOTEBOOK</text>
-            <!-- memory cells -->
             <g font-family="JetBrains Mono" font-size="9" fill="#475569">
-              <rect x="255" y="120" width="90" height="14" fill="#F1F5F9"/>
-              <text x="262" y="131">8F A0 1C 33</text>
-              <rect x="255" y="138" width="90" height="14" fill="#F1F5F9"/>
-              <text x="262" y="149">42 09 88 7E</text>
-              <rect x="255" y="156" width="90" height="14" fill="#FEF3EC"/>
-              <text x="262" y="167" fill="#D85416" font-weight="700">your data</text>
-              <rect x="255" y="174" width="90" height="14" fill="#F1F5F9"/>
-              <text x="262" y="185">11 FF AA 02</text>
-              <rect x="255" y="192" width="90" height="14" fill="#F1F5F9"/>
-              <text x="262" y="203">CC 5D 90 EE</text>
+              <rect x="255" y="120" width="90" height="14" fill="#F1F5F9"/><text x="262" y="131">8F A0 1C 33</text>
+              <rect x="255" y="138" width="90" height="14" fill="#F1F5F9"/><text x="262" y="149">42 09 88 7E</text>
+              <g class="pulse-cell"><rect x="255" y="156" width="90" height="14" fill="#FEF3EC"/><text x="262" y="167" fill="#D85416" font-weight="700">your data</text></g>
+              <rect x="255" y="174" width="90" height="14" fill="#F1F5F9"/><text x="262" y="185">11 FF AA 02</text>
+              <rect x="255" y="192" width="90" height="14" fill="#F1F5F9"/><text x="262" y="203">CC 5D 90 EE</text>
             </g>
           </g>
         </svg>
@@ -420,220 +313,139 @@
     </div>
   </article>
 
-  <!-- ───── 3: WHEN PROGRAMS RUN ───── -->
-  <article class="slide" data-i="3">
-    <div class="step reveal"><span class="dot"></span><span class="num">Step 2</span><span>·</span><span>Where do programs live?</span></div>
-    <div class="grow grid grid-cols-2 gap-16 items-center mt-4">
-      <div class="space-y-6 reveal">
-        <h2 class="display" style="font-size: clamp(40px, 5.5vw, 80px); font-weight: 500; line-height: 1; letter-spacing: -0.02em;">
-          Every program<br>gets its <em>own region</em><br>of RAM.
-        </h2>
-        <p class="text-lg text-slate-600 leading-relaxed">
-          When you launch Chrome, it gets a region. When you launch Spotify, another region. When you launch AssaultCube, another. The OS hands each program its own private workspace.
-        </p>
-        <p class="text-lg text-slate-600 leading-relaxed">
-          This is called the program's <strong class="text-ink">process memory</strong>.
-        </p>
-      </div>
-      <div class="reveal">
-        <svg viewBox="0 0 400 280" class="w-full h-auto">
-          <!-- RAM container -->
-          <rect x="20" y="30" width="360" height="220" rx="8" fill="#FFFFFF" stroke="#0F172A" stroke-width="2"/>
-          <text x="200" y="22" text-anchor="middle" font-family="JetBrains Mono" font-size="10" fill="#94A3B8" letter-spacing="2">YOUR RAM (16 GB)</text>
-          <!-- partitions -->
-          <g font-family="Inter" font-weight="600">
-            <rect x="35" y="55" width="100" height="60" fill="#F1F5F9" stroke="#94A3B8" stroke-width="1" rx="4"/>
-            <text x="85" y="80" text-anchor="middle" font-size="14" fill="#0F172A">Chrome</text>
-            <text x="85" y="98" text-anchor="middle" font-family="JetBrains Mono" font-size="9" fill="#94A3B8">2.4 GB</text>
-
-            <rect x="150" y="55" width="100" height="60" fill="#F1F5F9" stroke="#94A3B8" stroke-width="1" rx="4"/>
-            <text x="200" y="80" text-anchor="middle" font-size="14" fill="#0F172A">Spotify</text>
-            <text x="200" y="98" text-anchor="middle" font-family="JetBrains Mono" font-size="9" fill="#94A3B8">410 MB</text>
-
-            <rect x="265" y="55" width="100" height="60" fill="#FEF3EC" stroke="#D85416" stroke-width="2" rx="4"/>
-            <text x="315" y="80" text-anchor="middle" font-size="14" fill="#D85416">AssaultCube</text>
-            <text x="315" y="98" text-anchor="middle" font-family="JetBrains Mono" font-size="9" fill="#D85416">340 MB</text>
-
-            <rect x="35" y="135" width="100" height="60" fill="#F1F5F9" stroke="#94A3B8" stroke-width="1" rx="4"/>
-            <text x="85" y="160" text-anchor="middle" font-size="14" fill="#0F172A">Discord</text>
-            <text x="85" y="178" text-anchor="middle" font-family="JetBrains Mono" font-size="9" fill="#94A3B8">680 MB</text>
-
-            <rect x="150" y="135" width="100" height="60" fill="#F1F5F9" stroke="#94A3B8" stroke-width="1" rx="4"/>
-            <text x="200" y="160" text-anchor="middle" font-size="14" fill="#0F172A">VS Code</text>
-            <text x="200" y="178" text-anchor="middle" font-family="JetBrains Mono" font-size="9" fill="#94A3B8">520 MB</text>
-
-            <rect x="265" y="135" width="100" height="60" fill="#F1F5F9" stroke="#94A3B8" stroke-width="1" rx="4"/>
-            <text x="315" y="160" text-anchor="middle" font-size="14" fill="#0F172A">Windows</text>
-            <text x="315" y="178" text-anchor="middle" font-family="JetBrains Mono" font-size="9" fill="#94A3B8">1.1 GB</text>
-
-            <rect x="35" y="215" width="330" height="22" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1" rx="3"/>
-            <text x="200" y="230" text-anchor="middle" font-family="JetBrains Mono" font-size="9" fill="#94A3B8" letter-spacing="1">··· free ···</text>
-          </g>
-        </svg>
-      </div>
-    </div>
-  </article>
-
-  <!-- ───── 4: PRIVACY ───── -->
+  <!-- ───── 4: ISOLATION — blocked animation ───── -->
   <article class="slide" data-i="4">
-    <div class="step reveal"><span class="dot"></span><span class="num">Step 3</span><span>·</span><span>Each program's memory is private.</span></div>
-    <div class="grow flex flex-col items-center justify-center text-center space-y-12">
-      <h2 class="display reveal max-w-3xl" style="font-size: clamp(40px, 5.5vw, 80px); font-weight: 500; line-height: 1; letter-spacing: -0.02em;">
-        Normally, <em>nobody can peek</em><br>at another program.
-      </h2>
-      <div class="reveal flex items-center gap-10">
-        <div class="bg-white border-2 border-ink rounded-lg p-7 text-center min-w-[200px]">
-          <div class="text-5xl mb-2">🌐</div>
-          <div class="display-med text-xl">Chrome</div>
-          <div class="text-accent font-mono text-xs font-bold tracking-widest mt-2">🔒 LOCKED</div>
-        </div>
-        <div class="display text-4xl text-accent">×</div>
-        <div class="bg-white border-2 border-ink rounded-lg p-7 text-center min-w-[200px]">
-          <div class="text-5xl mb-2">🎮</div>
-          <div class="display-med text-xl">AssaultCube</div>
-          <div class="text-accent font-mono text-xs font-bold tracking-widest mt-2">🔒 LOCKED</div>
-        </div>
-      </div>
-      <p class="reveal text-lg text-slate-600 max-w-2xl">
-        The OS walls every program off from every other one. Without permission, Chrome <em>cannot</em> read AssaultCube's variables. AssaultCube cannot read Discord's. Security 101.
-      </p>
-    </div>
-  </article>
-
-  <!-- ───── 5: BUT YOU CAN GET A KEY ───── -->
-  <article class="slide" data-i="5">
-    <div class="step reveal"><span class="dot"></span><span class="num">Step 4</span><span>·</span><span>Unless you ask the OS nicely.</span></div>
-    <div class="grow flex flex-col items-center justify-center text-center space-y-10">
-      <h2 class="display reveal" style="font-size: clamp(40px, 5.5vw, 80px); font-weight: 500; line-height: 1; letter-spacing: -0.02em;">
-        Windows will <em>hand you a key</em>.
-      </h2>
-      <div class="reveal grid grid-cols-[1fr_auto_1fr] items-center gap-12 max-w-4xl">
-        <div class="bg-accent2 border-2 border-accent rounded-lg p-7 text-center">
-          <div class="font-mono text-[10px] tracking-widest text-accent font-bold mb-2">MY PROGRAM</div>
-          <div class="display-med text-xl text-accent3">ac-esp.exe</div>
-        </div>
-        <div class="text-center">
-          <svg viewBox="0 0 90 60" class="w-20 h-14 mx-auto">
-            <circle cx="22" cy="30" r="13" fill="none" stroke="#D85416" stroke-width="3"/>
-            <rect x="35" y="27" width="35" height="6" fill="#D85416"/>
-            <rect x="62" y="27" width="4" height="12" fill="#D85416"/>
-            <rect x="68" y="27" width="4" height="10" fill="#D85416"/>
-          </svg>
-          <div class="font-mono text-xs font-bold tracking-widest text-accent">OpenProcess()</div>
-        </div>
-        <div class="bg-white border-2 border-ink rounded-lg p-7 text-center">
-          <div class="font-mono text-[10px] tracking-widest text-slate-400 font-bold mb-2">TARGET</div>
-          <div class="display-med text-xl">ac_client.exe</div>
-        </div>
-      </div>
-      <div class="reveal grid grid-cols-3 gap-6 max-w-4xl w-full">
-        <div class="border-l-4 border-accent pl-5">
-          <div class="font-mono text-accent font-bold text-base mb-1">OpenProcess()</div>
-          <div class="text-sm text-slate-600">get the key</div>
-        </div>
-        <div class="border-l-4 border-accent pl-5">
-          <div class="font-mono text-accent font-bold text-base mb-1">ReadProcessMemory()</div>
-          <div class="text-sm text-slate-600">read a page</div>
-        </div>
-        <div class="border-l-4 border-accent pl-5">
-          <div class="font-mono text-accent font-bold text-base mb-1">WriteProcessMemory()</div>
-          <div class="text-sm text-slate-600">change what's written</div>
-        </div>
-      </div>
-    </div>
-  </article>
-
-  <!-- ───── 6: TRANSITION SLIDE — "now I'll apply this" ───── -->
-  <article class="slide" data-i="6">
-    <div class="step reveal"><span class="dot"></span><span>Halftime</span></div>
-    <div class="grow flex flex-col items-center justify-center text-center space-y-10">
-      <div class="reveal space-y-8 max-w-3xl">
-        <p class="font-mono text-xs tracking-widest text-slate-400 uppercase">You now know how programs use RAM.</p>
-        <h2 class="display" style="font-size: clamp(46px, 6.5vw, 100px); font-weight: 500; line-height: 1; letter-spacing: -0.025em;">
-          So here's what I did<br>with that <em>knowledge</em>.
-        </h2>
-        <p class="text-2xl text-slate-600 leading-relaxed">
-          I wrote a program that attaches to <em>AssaultCube</em>, reads its private memory, and uses what's in there to draw an overlay on top of the game in real time.
-        </p>
-      </div>
-      <div class="reveal">
-        <div class="i-used max-w-2xl text-center" style="margin: 0;">
-          <span><b>The rest of this talk →</b>watch me apply each idea you just learned to a real working tool.</span>
-        </div>
-      </div>
-    </div>
-  </article>
-
-  <!-- ───── 7: MEMORY IS BYTES ───── -->
-  <article class="slide" data-i="7">
-    <div class="step reveal"><span class="dot"></span><span class="num">Applied · Step 1</span><span>·</span><span>Memory is a list of bytes.</span></div>
-    <div class="grow flex flex-col justify-center space-y-12">
-      <div class="reveal space-y-4 max-w-3xl">
-        <h2 class="display" style="font-size: clamp(36px, 4.5vw, 64px); font-weight: 500; line-height: 1.05; letter-spacing: -0.02em;">
-          Imagine <em>billions of mailboxes</em>, each with an address.
-        </h2>
-        <p class="text-lg text-slate-600 leading-relaxed max-w-2xl">
-          AssaultCube's memory is one of these long rows. The "local player" object lives in <em>one specific mailbox</em>. I just need to find which one.
-        </p>
-      </div>
-      <div class="reveal">
-        <div class="mailboxes">
-          <div class="mailbox"><span class="byte">00</span><span class="addr">0x400000</span></div>
-          <div class="mailbox"><span class="byte">90</span><span class="addr">0x400001</span></div>
-          <div class="mailbox"><span class="byte">8B</span><span class="addr">0x400002</span></div>
-          <div class="mailbox"><span class="byte">FF</span><span class="addr">0x400003</span></div>
-          <div class="mailbox"><span class="byte">··</span><span class="addr">···</span></div>
-          <div class="mailbox"><span class="byte">A0</span><span class="addr">···</span></div>
-          <div class="mailbox hit"><span class="byte">??</span><span class="addr">LOCAL_PLAYER</span></div>
-          <div class="mailbox"><span class="byte">2C</span><span class="addr">···</span></div>
-          <div class="mailbox"><span class="byte">··</span><span class="addr">···</span></div>
-          <div class="mailbox"><span class="byte">DE</span><span class="addr">···</span></div>
-          <div class="mailbox"><span class="byte">7F</span><span class="addr">···</span></div>
-          <div class="mailbox"><span class="byte">00</span><span class="addr">0x5FFFFF</span></div>
-        </div>
-        <p class="reveal text-center mt-12 text-slate-600 italic max-w-2xl mx-auto" style="font-family: 'Fraunces', serif; font-variation-settings: 'opsz' 36, 'wght' 400, 'SOFT' 50; font-size: 22px;">
-          But which one?<br><span class="text-base text-slate-400 not-italic font-mono tracking-widest">→ THE ADDRESS CHANGES EVERY LAUNCH (THANKS, ASLR)</span>
-        </p>
-      </div>
-    </div>
-  </article>
-
-  <!-- ───── 8: OFFSETS INTERACTIVE ───── -->
-  <article class="slide" data-i="8">
-    <div class="step reveal"><span class="dot"></span><span class="num">Applied · Step 2</span><span>·</span><span>The trick: store offsets, not addresses.</span></div>
+    <div class="step reveal"><span class="dot"></span><span class="num">Part 2 — The idea</span><span>·</span><span>Programs are walled off</span></div>
     <div class="grow grid grid-cols-2 gap-16 items-center mt-4">
       <div class="space-y-6 reveal">
-        <h2 class="display" style="font-size: clamp(36px, 4.6vw, 64px); font-weight: 500; line-height: 1.05; letter-spacing: -0.02em;">
-          Addresses change.<br><em>Offsets don't.</em>
+        <h2 class="display" style="font-size: clamp(38px, 5vw, 74px); font-weight: 500; line-height: 1; letter-spacing: -0.02em;">
+          Each program gets<br>its <em>own private</em><br>notebook.
         </h2>
         <p class="text-lg text-slate-600 leading-relaxed">
-          The address where AssaultCube starts in RAM shuffles every launch.
+          The operating system hands every app — Chrome, the game, Discord — its own private section of RAM, fenced off from the others.
         </p>
         <p class="text-lg text-slate-600 leading-relaxed">
-          But the local player is <em>always</em> exactly <strong>0x18AC00</strong> bytes after the start.
+          Normally one app <em>cannot</em> read another's. That fence is basic security. <strong class="text-ink">Watch Chrome try →</strong>
         </p>
-        <p class="text-lg text-slate-600 leading-relaxed">
-          That distance — the <strong class="text-ink">offset</strong> — never changes.
-        </p>
-        <div class="i-used"><span><b>I used this →</b>I save offsets in my code, not addresses. It works every launch.</span></div>
       </div>
-      <div class="interactive reveal">
-        <div class="font-mono text-[10px] tracking-widest text-slate-400 uppercase font-bold mb-1">AssaultCube's memory</div>
+      <div class="reveal interactive" data-hint="◉ TAP TO TRY">
+        <svg viewBox="0 0 420 240" class="w-full" style="aspect-ratio:7/4;">
+          <rect x="20" y="80" width="120" height="80" rx="8" fill="#F1F5F9" stroke="#0F172A" stroke-width="2"/>
+          <text x="80" y="113" text-anchor="middle" font-family="Inter" font-size="15" font-weight="700">Chrome</text>
+          <text x="80" y="134" text-anchor="middle" font-family="JetBrains Mono" font-size="9" fill="#94A3B8">another app</text>
+          <g id="fence"><line x1="210" y1="44" x2="210" y2="196" stroke="#0F172A" stroke-width="3" stroke-dasharray="6,5"/></g>
+          <text x="210" y="34" text-anchor="middle" font-family="JetBrains Mono" font-size="8" fill="#64748B" letter-spacing="1">OS WALL</text>
+          <rect x="280" y="80" width="120" height="80" rx="8" fill="#FEF3EC" stroke="#D85416" stroke-width="2"/>
+          <text x="340" y="110" text-anchor="middle" font-family="Inter" font-size="15" font-weight="700" fill="#D85416">The game</text>
+          <text x="340" y="131" text-anchor="middle" font-family="JetBrains Mono" font-size="9" fill="#D85416">private memory</text>
+          <g id="probe" opacity="0"><line x1="142" y1="120" x2="203" y2="120" stroke="#B91C1C" stroke-width="3"/><polygon points="206,120 197,115 197,125" fill="#B91C1C"/></g>
+          <g id="denied" opacity="0" style="transition:opacity 200ms;"><circle cx="210" cy="120" r="21" fill="#B91C1C"/><text x="210" y="128" text-anchor="middle" font-size="22" fill="#fff" font-weight="700">✕</text></g>
+        </svg>
+        <div class="flex items-center justify-between mt-3 gap-3">
+          <div class="font-mono text-xs text-slate-500" id="blockStatus">Apps are walled off from each other.</div>
+          <button class="btn" id="tryRead">Chrome: read the game</button>
+        </div>
+      </div>
+    </div>
+  </article>
+
+  <!-- ───── 5: THE KEY — step-through ───── -->
+  <article class="slide" data-i="5">
+    <div class="step reveal"><span class="dot"></span><span class="num">Part 2 — The idea</span><span>·</span><span>…but you can ask for a key</span></div>
+    <div class="grow grid grid-cols-2 gap-16 items-center mt-4">
+      <div class="space-y-6 reveal">
+        <h2 class="display" style="font-size: clamp(38px, 5vw, 74px); font-weight: 500; line-height: 1; letter-spacing: -0.02em;">
+          Windows will<br><em>hand you a key</em>.
+        </h2>
+        <p class="text-lg text-slate-600 leading-relaxed">
+          Ask the operating system the right way, and it gives your program permission to reach into another program's memory. Just three built-in functions:
+        </p>
+        <div class="space-y-2 font-mono text-sm">
+          <div class="text-accent font-bold">OpenProcess() <span class="text-slate-500 font-normal">— get the key</span></div>
+          <div class="text-accent font-bold">ReadProcessMemory() <span class="text-slate-500 font-normal">— read a value out</span></div>
+          <div class="text-accent font-bold">WriteProcessMemory() <span class="text-slate-500 font-normal">— (you could even change it)</span></div>
+        </div>
+        <p class="text-slate-500 text-base"><strong class="text-ink">Step through it →</strong></p>
+      </div>
+      <div class="reveal interactive" data-hint="◉ TAP TO STEP">
+        <svg viewBox="0 0 420 220" class="w-full" style="aspect-ratio:21/11;">
+          <rect x="16" y="78" width="112" height="70" rx="8" fill="#FEF3EC" stroke="#D85416" stroke-width="2"/>
+          <text x="72" y="108" text-anchor="middle" font-size="13" font-weight="700" fill="#D85416">my program</text>
+          <text x="72" y="127" text-anchor="middle" font-family="JetBrains Mono" font-size="8" fill="#D85416">ac-esp.exe</text>
+          <rect x="292" y="78" width="112" height="70" rx="8" fill="#F1F5F9" stroke="#0F172A" stroke-width="2"/>
+          <text x="348" y="108" text-anchor="middle" font-size="13" font-weight="700">the game</text>
+          <text x="348" y="127" text-anchor="middle" font-family="JetBrains Mono" font-size="9" fill="#94A3B8" id="gameVal">hp = ??</text>
+          <g id="lockShackle" style="transition:transform 350ms cubic-bezier(.34,1.56,.64,1), stroke 350ms;"><path d="M196 110 v-9 a14 14 0 0 1 28 0 v9" fill="none" stroke="#0F172A" stroke-width="5"/></g>
+          <rect id="lockBody" x="192" y="110" width="36" height="28" rx="3" fill="#0F172A" style="transition:fill 350ms;"/>
+          <g id="flowVal" opacity="0"><rect x="0" y="104" width="36" height="16" rx="3" fill="#D85416"/><text x="18" y="116" text-anchor="middle" font-family="JetBrains Mono" font-size="10" fill="#fff" font-weight="700">100</text></g>
+        </svg>
+        <div class="flex items-center justify-between mt-3 gap-3">
+          <div class="font-mono text-xs text-slate-500" id="keyStatus">The game's memory is locked.</div>
+          <button class="btn btn--accent" id="keyStep">▶ OpenProcess()</button>
+        </div>
+      </div>
+    </div>
+  </article>
+
+  <!-- ───── 6: PIPELINE — auto-animated ───── -->
+  <article class="slide" data-i="6">
+    <div class="step reveal"><span class="dot"></span><span class="num">Part 3 — What I did</span><span>·</span><span>Four steps, 144× a second</span></div>
+    <div class="grow grid grid-cols-2 gap-16 items-center mt-4">
+      <div class="space-y-6 reveal">
+        <h2 class="display" style="font-size: clamp(38px, 5vw, 74px); font-weight: 500; line-height: 1; letter-spacing: -0.02em;">
+          What I actually<br>built in <em>four days.</em>
+        </h2>
+        <p class="text-lg text-slate-600 leading-relaxed">
+          My program loops these same four steps about 144 times every second, so the boxes stay glued to players as they move. <span class="text-accent font-medium">Watch the loop run →</span>
+        </p>
+        <div class="i-used"><span><b>What I wrote →</b>~1,200 lines of C#, talking to the game purely from the outside.</span></div>
+      </div>
+      <div class="chain reveal" id="pipeline">
+        <div class="chain-step"><div class="lbl">step 1 · read</div><div class="val">Read each enemy's (x, y, z) from memory</div></div>
+        <div class="chain-arrow">↓</div>
+        <div class="chain-step"><div class="lbl">step 2 · read</div><div class="val">Read the game's own "camera" numbers</div></div>
+        <div class="chain-arrow">↓</div>
+        <div class="chain-step"><div class="lbl">step 3 · math</div><div class="val">Turn each 3D position into a 2D screen point</div></div>
+        <div class="chain-arrow">↓</div>
+        <div class="chain-step final"><div class="lbl">step 4 · draw</div><div class="val">Draw a box there on a see-through overlay</div></div>
+      </div>
+    </div>
+  </article>
+
+  <!-- ───── 7: OFFSETS — slider + relaunch ───── -->
+  <article class="slide" data-i="7">
+    <div class="step reveal"><span class="dot"></span><span class="num">Part 4 — What I learned</span><span>·</span><span>The one trick that makes it work</span></div>
+    <div class="grow grid grid-cols-2 gap-16 items-center mt-4">
+      <div class="space-y-5 reveal">
+        <h2 class="display" style="font-size: clamp(34px, 4.4vw, 60px); font-weight: 500; line-height: 1.05; letter-spacing: -0.02em;">
+          The game moves<br>every launch.<br><em>The distance doesn't.</em>
+        </h2>
+        <p class="text-lg text-slate-600 leading-relaxed">
+          The spot where the game loads into RAM is different <em>every time</em> you open it — so I can't memorize an address.
+        </p>
+        <p class="text-lg text-slate-600 leading-relaxed">
+          But the player data is always the same fixed distance from the start. That distance — the <strong class="text-ink">offset</strong> — never changes.
+        </p>
+        <div class="i-used"><span><b>What I learned →</b>store the offset, not the address. Drag the slider, or hit Relaunch — the orange gap stays locked.</span></div>
+      </div>
+      <div class="interactive reveal" data-hint="◉ DRAG / TAP TO PLAY">
+        <div class="font-mono text-[10px] tracking-widest text-slate-400 uppercase font-bold mb-1">The game's memory</div>
         <div class="mem-bar">
           <div class="offset-band" id="band"></div>
           <div class="base-marker" id="base-marker" data-label="START"></div>
-          <div class="target-marker" id="target-marker" data-label="LOCAL_PLAYER"></div>
-          <div class="ruler"><span>0x00400000</span><span>0x00600000</span></div>
+          <div class="target-marker" id="target-marker" data-label="PLAYER"></div>
+          <div class="ruler"><span>0x00400000</span><span>0x00C00000</span></div>
         </div>
         <div class="controls">
           <div class="control-row">
             <div class="ctrl-label">Start address</div>
-            <input type="range" id="base-slider" min="0" max="35" value="3" />
+            <input type="range" id="base-slider" min="0" max="50" value="8" />
             <div class="ctrl-value" id="base-val">0x00430000</div>
           </div>
+          <button class="btn" id="relaunch" style="justify-self:start;">🎲 Relaunch the game</button>
         </div>
         <div class="formula">
-          <span><b id="formula-base">0x00430000</b></span><span>← where AC starts (changes)</span>
+          <span><b id="formula-base">0x00430000</b></span><span>← where the game starts (changes)</span>
           <span class="text-slate-400">+ 0x0018AC00</span><span>← the offset (fixed forever)</span>
           <span class="res" id="formula-result">= 0x005BAC00</span><span>← where the player is</span>
         </div>
@@ -641,241 +453,150 @@
     </div>
   </article>
 
-  <!-- ───── 9: OFFSET CHAIN ───── -->
-  <article class="slide" data-i="9">
-    <div class="step reveal"><span class="dot"></span><span class="num">Applied · Step 3</span><span>·</span><span>Follow offsets like a treasure map.</span></div>
-    <div class="grow grid grid-cols-2 gap-16 items-center mt-4">
-      <div class="space-y-6 reveal">
-        <h2 class="display" style="font-size: clamp(36px, 4.6vw, 64px); font-weight: 500; line-height: 1.05; letter-spacing: -0.02em;">
-          Each offset<br><em>points to the next.</em>
-        </h2>
-        <p class="text-lg text-slate-600 leading-relaxed">
-          To find an enemy's health, I follow a trail. Four offsets, four ReadProcessMemory calls.
-        </p>
-        <div class="i-used"><span><b>I used this →</b>my program walks chains like this ~10 times per frame, 144 frames per second.</span></div>
-      </div>
-      <div class="chain reveal">
-        <div class="chain-step"><div class="lbl">step 1</div><div class="val">Find where AC starts in RAM</div></div>
-        <div class="chain-arrow">↓ ReadProcessMemory · + 0x18AC00</div>
-        <div class="chain-step"><div class="lbl">step 2</div><div class="val">Get the local player pointer</div></div>
-        <div class="chain-arrow">↓ ReadProcessMemory · + 0xEC</div>
-        <div class="chain-step"><div class="lbl">step 3</div><div class="val">Read the health field</div></div>
-        <div class="chain-arrow">↓ result</div>
-        <div class="chain-step final"><div class="lbl">done</div><div class="val">health = 100 ✓</div></div>
-      </div>
-    </div>
-  </article>
-
-  <!-- ───── 10: NOW I KNOW WHERE BOTS ARE ───── -->
-  <article class="slide" data-i="10">
-    <div class="step reveal"><span class="dot"></span><span class="num">Applied · Step 4</span><span>·</span><span>Result: every bot's 3D position.</span></div>
-    <div class="grow grid grid-cols-2 gap-16 items-center mt-4">
-      <div class="space-y-6 reveal">
-        <h2 class="display" style="font-size: clamp(36px, 4.6vw, 64px); font-weight: 500; line-height: 1.05; letter-spacing: -0.02em;">
-          Every bot's<br>(x, y, z) is now <em>mine.</em>
-        </h2>
-        <p class="text-lg text-slate-600 leading-relaxed">
-          Live, 144 times per second. Names, health, team, position — all flowing from AC's memory into my program.
-        </p>
-        <p class="text-slate-400 italic" style="font-family:'Fraunces', serif; font-variation-settings: 'opsz' 36, 'wght' 400, 'SOFT' 50; font-size: 18px;">
-          But my screen is flat. Now what?
-        </p>
-      </div>
-      <div class="reveal">
-        <svg viewBox="0 0 400 320" class="w-full h-auto">
-          <g opacity="0.4">
-            <line x1="50" y1="240" x2="350" y2="240" stroke="#94A3B8" stroke-width="0.7"/>
-            <line x1="80" y1="200" x2="320" y2="200" stroke="#94A3B8" stroke-width="0.7"/>
-            <line x1="110" y1="160" x2="290" y2="160" stroke="#94A3B8" stroke-width="0.7"/>
-            <line x1="50" y1="240" x2="110" y2="160" stroke="#94A3B8" stroke-width="0.7"/>
-            <line x1="125" y1="240" x2="155" y2="160" stroke="#94A3B8" stroke-width="0.7"/>
-            <line x1="200" y1="240" x2="200" y2="160" stroke="#94A3B8" stroke-width="0.7"/>
-            <line x1="275" y1="240" x2="245" y2="160" stroke="#94A3B8" stroke-width="0.7"/>
-            <line x1="350" y1="240" x2="290" y2="160" stroke="#94A3B8" stroke-width="0.7"/>
-          </g>
-          <circle cx="140" cy="190" r="6" fill="#D85416"/>
-          <text x="148" y="186" font-family="JetBrains Mono" font-size="9" fill="#D85416" font-weight="700">Coolbot</text>
-          <circle cx="220" cy="220" r="6" fill="#D85416"/>
-          <text x="228" y="216" font-family="JetBrains Mono" font-size="9" fill="#D85416" font-weight="700">CPLD</text>
-          <circle cx="285" cy="195" r="6" fill="#D85416"/>
-          <text x="293" y="191" font-family="JetBrains Mono" font-size="9" fill="#D85416" font-weight="700">TinCan</text>
-          <circle cx="180" cy="170" r="6" fill="#D85416"/>
-          <text x="188" y="166" font-family="JetBrains Mono" font-size="9" fill="#D85416" font-weight="700">Major</text>
-          <polygon points="200,280 188,298 212,298" fill="#0F172A"/>
-          <text x="200" y="316" text-anchor="middle" font-family="JetBrains Mono" font-size="10" fill="#0F172A" font-weight="700" letter-spacing="2">YOU</text>
-          <g transform="translate(40, 40)">
-            <rect x="0" y="0" width="170" height="60" fill="#FFFFFF" stroke="#0F172A" stroke-width="1.5" rx="3"/>
-            <text x="10" y="18" font-family="JetBrains Mono" font-size="9" fill="#94A3B8" letter-spacing="1">FROM AC'S MEMORY:</text>
-            <text x="10" y="36" font-family="JetBrains Mono" font-size="11" fill="#D85416" font-weight="700">CPLD.pos =</text>
-            <text x="10" y="52" font-family="JetBrains Mono" font-size="11" fill="#0F172A">(191.4, 145.9, 11.5)</text>
-          </g>
-        </svg>
-      </div>
-    </div>
-  </article>
-
-  <!-- ───── 11: 3D → 2D MATRIX EXPLAINED ───── -->
-  <article class="slide" data-i="11">
-    <div class="step reveal"><span class="dot"></span><span class="num">Applied · Step 5</span><span>·</span><span>Going from 3D to 2D.</span></div>
-    <div class="grow flex flex-col justify-center space-y-12">
-      <h2 class="display reveal text-center mx-auto max-w-4xl" style="font-size: clamp(36px, 4.6vw, 64px); font-weight: 500; line-height: 1.05; letter-spacing: -0.02em;">
-        The game already knows<br>how to flatten 3D. I just <em>borrow</em> its math.
-      </h2>
-      <div class="reveal grid grid-cols-[1fr_auto_1fr_auto_1fr] items-center gap-6 max-w-5xl mx-auto w-full">
-        <div class="text-center">
-          <div class="font-mono text-[10px] tracking-widest uppercase text-accent font-bold mb-2">Step 1</div>
-          <div class="border-2 border-ink rounded-lg p-6 bg-white">
-            <div class="display-med text-xl">3D point</div>
-            <div class="font-mono text-sm text-accent mt-2">(191, 145, 11)</div>
-          </div>
-        </div>
-        <div class="display text-4xl text-accent">×</div>
-        <div class="text-center">
-          <div class="font-mono text-[10px] tracking-widest uppercase text-accent font-bold mb-2">Step 2</div>
-          <div class="border-2 border-accent rounded-lg p-6 bg-accent2">
-            <div class="display-med text-xl text-accent3">View matrix</div>
-            <div class="font-mono text-[11px] text-accent3 mt-2">16 numbers from AC's RAM</div>
-          </div>
-        </div>
-        <div class="display text-4xl text-accent">=</div>
-        <div class="text-center">
-          <div class="font-mono text-[10px] tracking-widest uppercase text-accent font-bold mb-2">Result</div>
-          <div class="border-2 border-ink rounded-lg p-6 bg-white">
-            <div class="display-med text-xl">2D pixel</div>
-            <div class="font-mono text-sm text-accent mt-2">(960, 540)</div>
-          </div>
-        </div>
-      </div>
-      <p class="reveal text-center text-lg text-slate-600 max-w-3xl mx-auto leading-relaxed">
-        I read the same view matrix the game's own renderer uses. Apply it to each bot. Out comes the exact pixel where they'd appear on screen. My boxes line up perfectly.
-      </p>
-    </div>
-  </article>
-
-  <!-- ───── 12: LIVE PROJECTION INTERACTIVE ───── -->
-  <article class="slide" data-i="12">
-    <div class="step reveal"><span class="dot"></span><span class="num">Applied · Step 6</span><span>·</span><span>Watch it work.</span></div>
-    <div class="grow grid grid-cols-2 gap-16 items-center mt-4">
-      <div class="space-y-6 reveal">
-        <h2 class="display" style="font-size: clamp(36px, 4.6vw, 64px); font-weight: 500; line-height: 1.05; letter-spacing: -0.02em;">
-          Live:<br>3D world →<br><em>2D box.</em>
-        </h2>
-        <p class="text-lg text-slate-600 leading-relaxed">
-          The orange figure on the left orbits the camera in 3D space.
-        </p>
-        <p class="text-lg text-slate-600 leading-relaxed">
-          The little box on the right tracks <em>exactly</em> where they'd appear on screen — same math my ESP runs at 144 Hz.
-        </p>
-        <div class="i-used"><span><b>This is the ESP →</b>multiply by 144 frames per second and add an overlay window. Done.</span></div>
-      </div>
-      <div class="interactive reveal" style="padding: 24px;">
-        <svg viewBox="0 0 400 320" class="w-full" id="proj-svg" style="aspect-ratio: 5/4;">
-          <g id="floor"></g>
-          <g id="enemy">
-            <circle cx="0" cy="0" r="5" fill="#D85416"/>
-            <line x1="0" y1="0" x2="0" y2="-28" stroke="#D85416" stroke-width="1.8"/>
-            <circle cx="0" cy="-32" r="6" fill="#D85416" stroke="#FAFAF6" stroke-width="1.5"/>
-          </g>
-          <g id="frustum" stroke="#0F172A" stroke-dasharray="2,3" stroke-width="0.8" fill="none" opacity="0.5"></g>
-          <g transform="translate(255, 35)">
-            <rect x="0" y="0" width="130" height="90" fill="#FFFFFF" stroke="#0F172A" stroke-width="1.5" rx="2"/>
-            <text x="0" y="-6" font-family="JetBrains Mono" font-size="8" fill="#94A3B8" letter-spacing="1">YOUR SCREEN</text>
-            <rect id="screen-box" x="55" y="35" width="14" height="22" stroke="#D85416" stroke-width="1.6" fill="none"/>
-            <text id="screen-coord" x="4" y="84" font-family="JetBrains Mono" font-size="7" fill="#D85416" font-weight="700">x=110 y=58</text>
-          </g>
-        </svg>
-      </div>
-    </div>
-  </article>
-
-  <!-- ───── 13: THE BUG ───── -->
-  <article class="slide" data-i="13">
-    <div class="step reveal"><span class="dot"></span><span>The hardest part</span></div>
+  <!-- ───── 8: THE BUG — matrix + mini screen ───── -->
+  <article class="slide" data-i="8">
+    <div class="step reveal"><span class="dot"></span><span class="num">Part 4 — What I learned</span><span>·</span><span>The hardest part</span></div>
     <div class="grow grid grid-cols-2 gap-12 items-center mt-4">
       <div class="space-y-5 reveal">
-        <h2 class="display" style="font-size: clamp(36px, 4.6vw, 64px); font-weight: 500; line-height: 1.05; letter-spacing: -0.02em;">
-          The bug<br>that took <em>an hour.</em>
+        <h2 class="display" style="font-size: clamp(34px, 4.4vw, 60px); font-weight: 500; line-height: 1.05; letter-spacing: -0.02em;">
+          The bug that<br>cost me <em>an hour.</em>
         </h2>
-        <p class="text-lg text-slate-600 leading-relaxed">Console said: <strong>"7 enemies found."</strong></p>
-        <p class="text-lg text-slate-600 leading-relaxed">Screen showed: <strong>nothing.</strong></p>
+        <p class="text-lg text-slate-600 leading-relaxed">Console said <strong>"7 enemies found."</strong> Screen showed <strong>nothing.</strong></p>
         <div class="console">
-          <span class="ok">you=Player[100]</span>  <span class="meta"># I'm alive</span><br>
-          <span class="ok">enemies=7</span>  <span class="bad">drawn=0</span>  <span class="meta"># ??</span><br>
-          <span class="meta">pos=(191.4, 145.9, 11.5)</span>
+          <span class="ok">you = alive (100 hp)</span><br>
+          <span class="ok">enemies = 7</span>   <span class="bad">drawn = 0</span>   <span class="meta"># ???</span>
         </div>
         <p class="text-base text-slate-600 leading-relaxed">
-          Same 16 numbers in the view matrix. I read them <strong>row-major</strong>. The game stores them <strong>column-major</strong>. Every math result was silently wrong.
+          The camera math needs 16 numbers. I read them across in <strong>rows</strong>. The game stores them down in <strong>columns</strong>. Same numbers, wrong order — every answer was quietly garbage.
         </p>
-        <p class="text-accent italic font-medium max-w-md" style="font-family:'Fraunces', serif; font-variation-settings: 'opsz' 36, 'wght' 450, 'SOFT' 50; font-size: 18px;">
-          Lesson: when output is silently wrong, question your assumptions — not just your code.
+        <p class="text-accent font-medium max-w-md" style="font-family:'Fraunces', serif; font-variation-settings:'opsz' 36,'wght' 450,'SOFT' 50; font-style: italic; font-size:18px; line-height:1.35;">
+          Lesson: when the answer is silently wrong, question your assumptions — not just your code.
         </p>
       </div>
-      <div class="interactive reveal">
+      <div class="interactive reveal" data-hint="◉ TAP A MODE">
         <div class="matrix-toggle">
-          <button id="m-row" class="active">read row-major (wrong)</button>
-          <button id="m-col">read column-major (right)</button>
+          <button id="m-row" class="active">read in rows ✗</button>
+          <button id="m-col">read in columns ✓</button>
         </div>
-        <p class="text-sm text-slate-400 mb-4 tracking-wide">
-          Click to switch how the same 16 numbers are read →
-        </p>
         <div class="matrix-grid" id="mgrid"></div>
-        <div class="matrix-result">
-          <div>world point <span class="computed">(10, 0, -5)</span> through the matrix:</div>
-          <div class="mt-2">screen result: <span class="computed" id="m-screen-result">x=–</span></div>
-          <div class="verdict" id="m-verdict">─</div>
+        <svg viewBox="0 0 360 130" class="w-full">
+          <rect x="6" y="6" width="348" height="118" rx="5" fill="#0F172A"/>
+          <text x="16" y="24" font-family="JetBrains Mono" font-size="8" fill="#64748B">YOUR SCREEN</text>
+          <rect x="170" y="50" width="16" height="46" rx="3" fill="#334155"/><circle cx="178" cy="44" r="7" fill="#475569"/>
+          <g id="mBoxG"><rect x="165" y="40" width="26" height="62" fill="none" stroke="#D85416" stroke-width="2.5"/></g>
+          <text id="mLabel" x="178" y="118" text-anchor="middle" font-family="JetBrains Mono" font-size="9" fill="#D85416" font-weight="700">x = 960</text>
+        </svg>
+        <div class="verdict good" id="m-verdict">✓ columns — what the game actually does</div>
+      </div>
+    </div>
+  </article>
+
+  <!-- ───── 9: WATCH THE MATH — live projection ───── -->
+  <article class="slide" data-i="9">
+    <div class="step reveal"><span class="dot"></span><span class="num">Part 5 — How it draws</span><span>·</span><span>Turning 3D into a 2D box</span></div>
+    <div class="grow grid grid-cols-2 gap-16 items-center mt-4">
+      <div class="space-y-5 reveal">
+        <h2 class="display" style="font-size: clamp(34px, 4.4vw, 62px); font-weight: 500; line-height: 1.02; letter-spacing: -0.02em;">
+          From a 3D world<br>to a <em>2D box.</em>
+        </h2>
+        <p class="text-lg text-slate-600 leading-relaxed">
+          You stand in a 3D map, but your screen is flat. So for every enemy the game multiplies their position by a "camera" to get the exact pixel where they belong.
+        </p>
+        <p class="text-lg text-slate-600 leading-relaxed">
+          Drag the slider to walk an enemy across your view. The box <em>tracks</em> them — and slides off the edge once they leave your field of view, exactly like the real overlay.
+        </p>
+        <div class="i-used"><span><b>This is the whole ESP →</b>read each position, run this math, draw a box — 144× a second.</span></div>
+      </div>
+      <div class="interactive reveal" data-hint="◉ DRAG TO MOVE THE ENEMY" style="padding:22px 26px;">
+        <svg viewBox="0 0 430 292" class="w-full" style="aspect-ratio:215/146;">
+          <!-- LEFT: top-down world -->
+          <text x="16" y="20" font-family="JetBrains Mono" font-size="8" fill="#94A3B8" letter-spacing="1.5">TOP-DOWN · THE WORLD</text>
+          <g id="projFloor"></g>
+          <!-- field-of-view cone -->
+          <polygon points="115,250 18,180 212,180" fill="#FEF3EC" stroke="#F0772F" stroke-width="0.8" stroke-dasharray="3,3" opacity="0.95"/>
+          <text x="115" y="206" text-anchor="middle" font-family="JetBrains Mono" font-size="7.5" fill="#C2410C" opacity="0.85">your field of view</text>
+          <!-- line of sight -->
+          <line id="projLos" x1="115" y1="250" x2="115" y2="164" stroke="#D85416" stroke-width="1" stroke-dasharray="4,3" opacity="0.55"/>
+          <!-- YOU -->
+          <polygon points="115,250 106,267 124,267" fill="#0F172A"/>
+          <text x="115" y="284" text-anchor="middle" font-family="JetBrains Mono" font-size="8" fill="#0F172A" font-weight="700" letter-spacing="1">YOU</text>
+          <!-- enemy (top-down dot) -->
+          <g id="projEnemy"><circle cx="0" cy="0" r="6.5" fill="#D85416" stroke="#FAFAF6" stroke-width="1.5"/></g>
+          <!-- arrow: camera math -->
+          <g stroke="#94A3B8" fill="#94A3B8"><line x1="222" y1="150" x2="245" y2="150" stroke-width="1.4"/><polygon points="250,150 242,146 242,154"/></g>
+          <text x="234" y="142" text-anchor="middle" font-family="JetBrains Mono" font-size="6.5" fill="#94A3B8">camera</text>
+          <!-- RIGHT: your screen -->
+          <text x="258" y="20" font-family="JetBrains Mono" font-size="8" fill="#94A3B8" letter-spacing="1.5">WHAT YOU SEE</text>
+          <rect x="258" y="28" width="158" height="112" rx="3" fill="#0F172A"/>
+          <line x1="337" y1="34" x2="337" y2="134" stroke="#334155" stroke-width="0.8" stroke-dasharray="2,3"/>
+          <g stroke="#FAFAF6" stroke-width="1" opacity="0.65"><line x1="331" y1="84" x2="343" y2="84"/><line x1="337" y1="78" x2="337" y2="90"/></g>
+          <!-- tracking box (moves horizontally) -->
+          <g id="projBox"><rect x="328" y="62" width="18" height="46" fill="none" stroke="#D85416" stroke-width="2"/><rect x="322" y="62" width="3" height="46" fill="#D85416"/></g>
+          <text id="projAngle" x="262" y="162" font-family="JetBrains Mono" font-size="8.5" fill="#475569">enemy: 0° — straight ahead</text>
+          <text id="projCoord" x="262" y="177" font-family="JetBrains Mono" font-size="8.5" fill="#D85416" font-weight="700">→ pixel x = 960</text>
+        </svg>
+        <div class="control-row" style="grid-template-columns:120px minmax(0,1fr); margin-top:14px;">
+          <div class="ctrl-label">Move enemy</div>
+          <input type="range" id="orbit" min="0" max="100" value="50" />
         </div>
       </div>
     </div>
   </article>
 
-  <!-- ───── 14: REFLECTION + DEMO ───── -->
-  <article class="slide" data-i="14">
-    <div class="step reveal"><span class="dot"></span><span>What I have · what I learned</span></div>
-    <div class="grow grid grid-cols-[1.1fr_0.9fr] gap-16 items-center mt-4">
-      <div class="space-y-7 reveal">
-        <h2 class="display" style="font-size: clamp(36px, 4.6vw, 64px); font-weight: 500; line-height: 1.05; letter-spacing: -0.02em;">
-          What I have.<br><em>What's next.</em>
+  <!-- ───── 10: REAL DEMO ───── -->
+  <article class="slide" data-i="10">
+    <div class="step reveal"><span class="dot"></span><span class="num">Part 5 — Demo</span><span>·</span><span>It works</span></div>
+    <div class="grow grid grid-cols-[0.85fr_1.15fr] gap-14 items-center mt-4">
+      <div class="space-y-6 reveal">
+        <h2 class="display" style="font-size: clamp(38px, 5vw, 74px); font-weight: 500; line-height: 1; letter-spacing: -0.02em;">
+          A box on every<br>enemy, <em>live.</em>
         </h2>
-        <div class="stats-row">
-          <div class="stat"><div class="lbl">lines of C#</div><div class="val">~1,200</div></div>
-          <div class="stat"><div class="lbl">tick rate</div><div class="val">144 Hz</div></div>
-          <div class="stat"><div class="lbl">tests</div><div class="val">5 / 5</div></div>
-          <div class="stat"><div class="lbl">days</div><div class="val">4</div></div>
+        <p class="text-lg text-slate-600 leading-relaxed">
+          Red boxes on enemies, a health bar on each, names, a radar — every bit drawn from numbers read straight out of the game's memory, 144 times a second.
+        </p>
+        <p class="text-slate-400 text-sm font-mono leading-relaxed">(reference capture of an external ESP overlay — same pipeline I built)</p>
+      </div>
+      <div class="reveal">
+        <div class="demo-frame" style="background:#0F172A;">
+          <img src="assets/esp-capture.png"
+               alt="AssaultCube with an external ESP overlay: red boxes around enemies, radar, health HUD"
+               style="width:100%; height:100%; object-fit:contain; display:block;" />
+          <div style="position:absolute; bottom:8px; right:10px; font-family:'JetBrains Mono',monospace; font-size:9px; letter-spacing:.12em; text-transform:uppercase; color:#FAFAF6; background:rgba(15,23,42,0.7); padding:4px 9px; border-radius:3px; pointer-events:none;">External ESP · in-game</div>
         </div>
+      </div>
+    </div>
+  </article>
+
+  <!-- ───── 11: REFLECTION — count-up ───── -->
+  <article class="slide" data-i="11">
+    <div class="step reveal"><span class="dot"></span><span>Wrap-up · what's next · what I learned</span></div>
+    <div class="grow grid grid-cols-2 gap-16 items-center mt-4">
+      <div class="space-y-6 reveal">
+        <h2 class="display" style="font-size: clamp(36px, 4.6vw, 64px); font-weight: 500; line-height: 1.05; letter-spacing: -0.02em;">
+          AI helped me start.<br>I had to <em>finish.</em>
+        </h2>
         <div class="ai-split">
           <div class="col ai">
             <h3>What Claude wrote</h3>
-            <ul>
-              <li>Windows API boilerplate</li>
-              <li>Project scaffolding</li>
-              <li>First-pass math helpers</li>
-            </ul>
+            <ul><li>Windows API setup code</li><li>The project skeleton</li><li>First-pass math helpers</li></ul>
           </div>
           <div class="col me">
             <h3>What I figured out</h3>
-            <ul>
-              <li>Offsets for <em>my</em> game variant</li>
-              <li>The column-major bug</li>
-              <li>The read-only memory issue</li>
-              <li>Every crash mid-game</li>
-            </ul>
+            <ul><li>The offsets for my game</li><li>The columns-vs-rows bug</li><li>Why the overlay was empty</li><li>Every crash, live</li></ul>
           </div>
         </div>
-        <div class="takeaway" style="font-size: clamp(20px, 2vw, 30px);">
-          You don't really understand how something works<br>until you've built a broken version of it three times.
-        </div>
+        <p class="text-slate-600 text-base leading-relaxed"><strong class="text-ink">What I'd do next:</strong> auto-find the offsets, so a game update doesn't mean editing my code by hand.</p>
       </div>
-      <div class="reveal space-y-5">
-        <div class="demo-frame">
-          <div class="placeholder">
-            <div class="text-accent font-bold text-sm">[ ESP SCREENSHOT GOES HERE ]</div>
-            <div class="mt-2">hold <span class="key">RMB</span> aim · <span class="key">F9</span> cheats</div>
-            <div class="mt-3 text-[9px] text-slate-400">replace placeholder div with &lt;img&gt; in index.html</div>
-          </div>
+      <div class="reveal space-y-6">
+        <div class="takeaway" style="font-size: clamp(21px, 2.1vw, 32px);">
+          You don't really understand something<br>until you've built a broken version of it<br>a few times first.
         </div>
-        <p class="text-center text-slate-400 text-base">
-          Thanks. Questions? <span class="text-accent font-bold">→</span>
-        </p>
+        <div class="stats-row">
+          <div class="stat"><div class="lbl">lines of C#</div><div class="val" id="statLines">0</div></div>
+          <div class="stat"><div class="lbl">tick rate</div><div class="val"><span id="statHz">0</span> Hz</div></div>
+          <div class="stat"><div class="lbl">class days</div><div class="val" id="statDays">0</div></div>
+        </div>
+        <p class="text-slate-400 text-base">Thanks for watching. <span class="text-accent font-bold">Questions? →</span></p>
       </div>
     </div>
   </article>
@@ -883,191 +604,277 @@
 </div>
 </div>
 
-<!-- ─── Nav buttons ─── -->
+<!-- ─── Top progress bar ─── -->
+<div class="progress"><div class="fill" id="progress-fill"></div></div>
+
+<!-- ─── Nav buttons (bottom-left, touch-TV sized) ─── -->
 <div class="nav-bar">
-  <button class="nav-btn" id="prev" aria-label="Previous">‹</button>
-  <button class="nav-btn" id="next" aria-label="Next">›</button>
-  <div class="nav-counter"><b id="cur-num">1</b> / <span id="tot-num">14</span></div>
+  <button class="nav-btn" id="prev" aria-label="Previous slide">‹</button>
+  <button class="nav-btn" id="next" aria-label="Next slide">›</button>
+  <div class="nav-counter"><b id="cur-num">1</b> / <span id="tot-num">11</span></div>
+  <button class="nav-btn nav-btn--ghost" id="grid" aria-label="Slide overview">⊞</button>
 </div>
 
-<div class="keyhint">
-  swipe · <kbd>←</kbd> <kbd>→</kbd> · <kbd>esc</kbd> overview · <kbd>1–9</kbd> jump
+<div class="keyhint">swipe · <kbd>←</kbd> <kbd>→</kbd> · <kbd>esc</kbd> overview</div>
+
+<!-- ─── Overview / grid mode ─── -->
+<div class="overview" id="overview">
+  <div class="overview-head"><h2>Jump to a slide</h2><button class="close" id="ov-close">✕ Close</button></div>
+  <div class="overview-grid" id="overview-grid"></div>
 </div>
 
 <script>
-const deck    = document.getElementById('deck');
-const slides  = document.querySelectorAll('.slide');
-const total   = slides.length;
-const prevBtn = document.getElementById('prev');
-const nextBtn = document.getElementById('next');
-const curEl   = document.getElementById('cur-num');
-const totEl   = document.getElementById('tot-num');
-let cur = 0;
-totEl.textContent = total;
+const deck=document.getElementById('deck');
+const slides=document.querySelectorAll('.slide');
+const total=slides.length;
+const prevBtn=document.getElementById('prev');
+const nextBtn=document.getElementById('next');
+const curEl=document.getElementById('cur-num');
+const totEl=document.getElementById('tot-num');
+const gridBtn=document.getElementById('grid');
+const progFill=document.getElementById('progress-fill');
+const overview=document.getElementById('overview');
+const ovGrid=document.getElementById('overview-grid');
+const ovClose=document.getElementById('ov-close');
+let cur=0;
+totEl.textContent=total;
 
-function go(n) {
-  cur = Math.max(0, Math.min(total - 1, n));
-  deck.style.transform = `translateX(${-cur * 100}vw)`;
-  slides.forEach((s, i) => s.classList.toggle('active', i === cur));
-  curEl.textContent = cur + 1;
-  prevBtn.disabled = (cur === 0);
-  nextBtn.disabled = (cur === total - 1);
+function go(n){
+  cur=Math.max(0,Math.min(total-1,n));
+  deck.style.transform=`translateX(${-cur*100}vw)`;
+  slides.forEach((s,i)=>s.classList.toggle('active',i===cur));
+  curEl.textContent=cur+1;
+  prevBtn.disabled=(cur===0);
+  nextBtn.disabled=(cur===total-1);
+  progFill.style.width=((cur)/(total-1))*100+'%';
   slides[cur].classList.remove('active');
   void slides[cur].offsetWidth;
   slides[cur].classList.add('active');
+  ovGrid.querySelectorAll('.ov-tile').forEach((t,i)=>t.classList.toggle('current',i===cur));
+  if(slides[cur].dataset.i==='11') runCountUp();
 }
+prevBtn.addEventListener('click',()=>go(cur-1));
+nextBtn.addEventListener('click',()=>go(cur+1));
 
-prevBtn.addEventListener('click', () => go(cur - 1));
-nextBtn.addEventListener('click', () => go(cur + 1));
+/* overview */
+function buildOverview(){
+  ovGrid.innerHTML='';
+  slides.forEach((s,i)=>{
+    const heading=s.querySelector('h1,h2');
+    const stepSpans=s.querySelectorAll('.step span');
+    const kind=stepSpans.length?stepSpans[stepSpans.length-1].textContent.trim():'';
+    const title=heading?heading.textContent.replace(/\s+/g,' ').trim():'Slide '+(i+1);
+    const tile=document.createElement('button');
+    tile.className='ov-tile'+(i===cur?' current':'');
+    tile.innerHTML=`<span class="ov-num">${String(i+1).padStart(2,'0')}</span><span class="ov-title">${title.length>62?title.slice(0,60)+'…':title}</span><span class="ov-kind">${kind}</span>`;
+    tile.addEventListener('click',()=>{closeOverview();go(i);});
+    ovGrid.appendChild(tile);
+  });
+}
+function openOverview(){buildOverview();overview.classList.add('open');}
+function closeOverview(){overview.classList.remove('open');}
+function toggleOverview(){overview.classList.contains('open')?closeOverview():openOverview();}
+gridBtn.addEventListener('click',toggleOverview);
+ovClose.addEventListener('click',closeOverview);
 
-document.addEventListener('keydown', (e) => {
-  if (e.key === 'ArrowRight' || e.key === ' ' || e.key === 'PageDown') { e.preventDefault(); go(cur + 1); }
-  else if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); go(cur - 1); }
-  else if (e.key === 'Home') go(0);
-  else if (e.key === 'End') go(total - 1);
-  else if (/^[1-9]$/.test(e.key)) {
-    const n = parseInt(e.key);
-    if (n <= total) go(n - 1);
-  }
+document.addEventListener('keydown',(e)=>{
+  if(e.key==='Escape'){e.preventDefault();toggleOverview();return;}
+  if(overview.classList.contains('open')){ if(e.key==='Enter')closeOverview(); return; }
+  if(e.key==='ArrowRight'||e.key===' '||e.key==='PageDown'){e.preventDefault();go(cur+1);}
+  else if(e.key==='ArrowLeft'||e.key==='PageUp'){e.preventDefault();go(cur-1);}
+  else if(e.key==='Home')go(0);
+  else if(e.key==='End')go(total-1);
+  else if(/^[1-9]$/.test(e.key)){const n=parseInt(e.key); if(n<=total)go(n-1);}
 });
 
-let touchStart = null;
-document.addEventListener('touchstart', (e) => {
-  if (e.target.closest('input, button, .interactive')) return;
-  touchStart = e.changedTouches[0].clientX;
-}, { passive: true });
-document.addEventListener('touchend', (e) => {
-  if (touchStart === null) return;
-  const dx = e.changedTouches[0].clientX - touchStart;
-  if (Math.abs(dx) > 60) {
-    if (dx < 0) go(cur + 1);
-    else go(cur - 1);
-  }
-  touchStart = null;
-}, { passive: true });
+/* swipe */
+let touchStart=null;
+document.addEventListener('touchstart',(e)=>{
+  if(overview.classList.contains('open'))return;
+  if(e.target.closest('input,button,.interactive'))return;
+  touchStart=e.changedTouches[0].clientX;
+},{passive:true});
+document.addEventListener('touchend',(e)=>{
+  if(touchStart===null)return;
+  const dx=e.changedTouches[0].clientX-touchStart;
+  if(Math.abs(dx)>60){ if(dx<0)go(cur+1); else go(cur-1); }
+  touchStart=null;
+},{passive:true});
 
-/* slide 8: offset interactive */
-const bSlider = document.getElementById('base-slider');
-const bVal    = document.getElementById('base-val');
-const bMark   = document.getElementById('base-marker');
-const tMark   = document.getElementById('target-marker');
-const band    = document.getElementById('band');
-const fBase   = document.getElementById('formula-base');
-const fRes    = document.getElementById('formula-result');
-const MEM_LO  = 0x00400000;
-const MEM_HI  = 0x00600000;
-const OFFSET  = 0x0018AC00;
-function updateOffset() {
-  const step = 0x10000;
-  const base = MEM_LO + parseInt(bSlider.value) * step;
-  const target = base + OFFSET;
-  const pctB = ((base - MEM_LO) / (MEM_HI - MEM_LO)) * 100;
-  const pctT = ((target - MEM_LO) / (MEM_HI - MEM_LO)) * 100;
-  bMark.style.left = pctB + '%';
-  tMark.style.left = pctT + '%';
-  band.style.left = pctB + '%';
-  band.style.width = (pctT - pctB) + '%';
-  const hex = (n) => '0x' + n.toString(16).toUpperCase().padStart(8, '0');
-  bVal.textContent = hex(base);
-  fBase.textContent = hex(base);
-  fRes.textContent = '= ' + hex(target);
-}
-bSlider.addEventListener('input', updateOffset);
-updateOffset();
-
-/* slide 12: projection animation */
-const floor       = document.getElementById('floor');
-const enemy       = document.getElementById('enemy');
-const screenBox   = document.getElementById('screen-box');
-const screenCoord = document.getElementById('screen-coord');
-const frustum     = document.getElementById('frustum');
-(function buildFloor() {
-  const cx = 120, cy = 200;
-  let svg = '';
-  for (let i = -4; i <= 4; i++) {
-    svg += `<line x1="${cx + i*22}" y1="${cy - 70}" x2="${cx + i*8}" y2="${cy + 70}" stroke="#94A3B8" stroke-width="0.5" opacity="0.5"/>`;
-  }
-  for (let j = 0; j <= 5; j++) {
-    const t = j / 5;
-    svg += `<line x1="${cx - 90 + t*30}" y1="${cy - 70 + t*140}" x2="${cx + 90 - t*30}" y2="${cy - 70 + t*140}" stroke="#94A3B8" stroke-width="0.5" opacity="0.5"/>`;
-  }
-  svg += `<polygon points="${cx},${cy + 78} ${cx - 10},${cy + 96} ${cx + 10},${cy + 96}" fill="#0F172A"/>`;
-  svg += `<text x="${cx - 16}" y="${cy + 110}" font-family="JetBrains Mono" font-size="8" fill="#0F172A" font-weight="700" letter-spacing="1.5">YOU</text>`;
-  floor.innerHTML = svg;
+/* ── slide 2: ESP toggle ── */
+(function(){
+  const t=document.getElementById('espToggle'), box=document.getElementById('espBox'),
+        hid=document.getElementById('enemyHidden'), st=document.getElementById('espStatus');
+  let on=false;
+  t.addEventListener('click',()=>{
+    on=!on;
+    box.setAttribute('opacity',on?'1':'0');
+    hid.setAttribute('opacity',on?'0.35':'1');
+    t.textContent=on?'Turn ESP off':'Turn ESP on';
+    st.textContent=on?'Now you see them — read from memory, through the wall.':'The wall hides the enemy.';
+  });
 })();
-let t0 = performance.now();
-function animateProjection(now) {
-  const t = (now - t0) / 1000;
-  const ang = t * 0.5;
-  const wx = Math.cos(ang) * 3.0;
-  const wz = Math.sin(ang) * 3.0 + 3.0;
-  const fov = 1.4;
-  const persp = fov / (wz + 0.5);
-  const sx = 120 + wx * 35 * persp;
-  const sy = 200 - 26 * persp;
-  enemy.setAttribute('transform', `translate(${sx}, ${sy + 18}) scale(${0.6 + persp*0.4})`);
-  frustum.innerHTML = `<line x1="120" y1="278" x2="${sx}" y2="${sy + 8}"/>`;
-  const ndcX = (wx * persp) / 1.4;
-  const screenX = (ndcX * 0.5 + 0.5) * 130;
-  const screenY = 35 + (1 - (-0.4 * persp + 0.5)) * 80 * 0.45;
-  const boxH = 30 * persp;
-  const boxW = boxH * 0.4;
-  screenBox.setAttribute('x', screenX - boxW/2);
-  screenBox.setAttribute('y', screenY);
-  screenBox.setAttribute('width', boxW);
-  screenBox.setAttribute('height', boxH);
-  screenCoord.textContent = `x=${(screenX).toFixed(0)} y=${(screenY).toFixed(0)}`;
-  requestAnimationFrame(animateProjection);
-}
-requestAnimationFrame(animateProjection);
 
-/* slide 13: matrix interactive */
-const matrixRaw = [1, 0, 0, 2,   0, 1, 0, 3,   0, 0, 1, 0,   0, 0, 0, 1];
-const grid = document.getElementById('mgrid');
-const btnRow = document.getElementById('m-row');
-const btnCol = document.getElementById('m-col');
-const resEl = document.getElementById('m-screen-result');
-const verdictEl = document.getElementById('m-verdict');
-let mMode = 'row';
-function buildMatrix() {
-  grid.innerHTML = '';
-  for (let i = 0; i < 16; i++) {
-    const cell = document.createElement('div');
-    cell.className = 'cell';
-    cell.innerHTML = `<span class="idx">m[${i}]</span>${matrixRaw[i]}`;
-    grid.appendChild(cell);
+/* ── slide 3: animated bus byte ── */
+(function(){
+  const g=document.getElementById('busByte'), txt=document.getElementById('busByteText');
+  const vals=['5C','A0','7F','22','E1','08','3D','B6']; let tt=0;
+  function loop(){
+    tt+=0.013;
+    const p=Math.sin(tt)*0.5+0.5;      // 0..1
+    const x=232-p*64;                  // RAM(232) -> CPU(168)
+    g.setAttribute('transform',`translate(${x},0)`);
+    txt.textContent=vals[Math.floor(tt*0.8)%vals.length];
+    requestAnimationFrame(loop);
   }
-}
-buildMatrix();
-function highlight() {
-  document.querySelectorAll('.matrix-grid .cell').forEach(c => c.classList.remove('hl'));
-  const indices = mMode === 'row' ? [0,1,2,3] : [0,4,8,12];
-  indices.forEach(i => grid.children[i].classList.add('hl'));
-}
-function recompute() {
-  const x = 10, y = 0, z = -5, w = 1;
-  const m = matrixRaw;
-  let cx, cw;
-  if (mMode === 'row') {
-    cx = m[0]*x + m[1]*y + m[2]*z + m[3]*w;
-    cw = m[12]*x + m[13]*y + m[14]*z + m[15]*w;
-  } else {
-    cx = m[0]*x + m[4]*y + m[8]*z + m[12]*w;
-    cw = m[3]*x + m[7]*y + m[11]*z + m[15]*w;
+  requestAnimationFrame(loop);
+})();
+
+/* ── slide 4: blocked ── */
+(function(){
+  const btn=document.getElementById('tryRead'), probe=document.getElementById('probe'),
+        denied=document.getElementById('denied'), fence=document.getElementById('fence'),
+        st=document.getElementById('blockStatus');
+  btn.addEventListener('click',()=>{
+    denied.setAttribute('opacity','0'); probe.setAttribute('opacity','1');
+    st.textContent='Chrome asks for the game’s memory…';
+    setTimeout(()=>{ denied.setAttribute('opacity','1'); fence.classList.add('shake'); st.textContent='✕ Access denied — the OS blocks it.'; },480);
+    setTimeout(()=>{ fence.classList.remove('shake'); probe.setAttribute('opacity','0'); },1200);
+  });
+})();
+
+/* ── slide 5: key step-through ── */
+(function(){
+  const btn=document.getElementById('keyStep'), shackle=document.getElementById('lockShackle'),
+        body=document.getElementById('lockBody'), flow=document.getElementById('flowVal'),
+        gameVal=document.getElementById('gameVal'), st=document.getElementById('keyStatus');
+  let step=0;
+  function reset(){ shackle.style.transform='none'; body.setAttribute('fill','#0F172A'); flow.setAttribute('opacity','0'); flow.setAttribute('transform','translate(330,0)'); gameVal.textContent='hp = ??'; st.textContent='The game’s memory is locked.'; btn.textContent='▶ OpenProcess()'; }
+  reset();
+  btn.addEventListener('click',()=>{
+    step=(step+1)%3;
+    if(step===1){ // OpenProcess
+      shackle.style.transform='translate(-4px,-12px) rotate(-18deg)'; body.setAttribute('fill','#D85416');
+      st.textContent='Got the key — access granted.'; btn.textContent='▶ ReadProcessMemory()';
+    } else if(step===2){ // Read
+      flow.setAttribute('opacity','1'); flow.setAttribute('transform','translate(330,0)');
+      flow.style.transition='transform 700ms cubic-bezier(.5,0,.3,1)';
+      requestAnimationFrame(()=>requestAnimationFrame(()=>flow.setAttribute('transform','translate(40,0)')));
+      gameVal.textContent='hp = 100'; st.textContent='Read the value out: 100.'; btn.textContent='▶ Reset';
+    } else { flow.style.transition='none'; reset(); }
+  });
+})();
+
+/* ── slide 6: pipeline loop ── */
+(function(){
+  const steps=document.querySelectorAll('#pipeline .chain-step'); let i=0;
+  setInterval(()=>{ steps.forEach((s,k)=>s.classList.toggle('lit',k===i)); i=(i+1)%steps.length; },750);
+})();
+
+/* ── slide 7: offset slider + relaunch ── */
+const bSlider=document.getElementById('base-slider');
+(function(){
+  const bVal=document.getElementById('base-val'), bMark=document.getElementById('base-marker'),
+        tMark=document.getElementById('target-marker'), band=document.getElementById('band'),
+        fBase=document.getElementById('formula-base'), fRes=document.getElementById('formula-result'),
+        relaunch=document.getElementById('relaunch');
+  const LO=0x00400000, HI=0x00C00000, OFF=0x0018AC00;
+  function upd(){
+    const base=LO+parseInt(bSlider.value)*0x10000, target=base+OFF;
+    const pB=((base-LO)/(HI-LO))*100, pT=((target-LO)/(HI-LO))*100;
+    bMark.style.left=pB+'%'; tMark.style.left=pT+'%'; band.style.left=pB+'%'; band.style.width=(pT-pB)+'%';
+    const hex=n=>'0x'+n.toString(16).toUpperCase().padStart(8,'0');
+    bVal.textContent=hex(base); fBase.textContent=hex(base); fRes.textContent='= '+hex(target);
   }
-  const ndcX = cw > 0 ? cx / cw : NaN;
-  const screenX = isNaN(ndcX) ? 'OFF' : ((ndcX * 0.5 + 0.5) * 1920).toFixed(0);
-  resEl.textContent = (mMode === 'row') ? `x = ${screenX}  ← garbage` : `x = ${screenX}  ← right on the enemy`;
-  verdictEl.textContent = (mMode === 'row') ? '✗ what my code did for an hour' : '✓ what the game actually does';
-  verdictEl.className = (mMode === 'row') ? 'verdict bad' : 'verdict good';
-  highlight();
+  bSlider.addEventListener('input',upd); upd();
+  relaunch.addEventListener('click',()=>{
+    const target=Math.floor(Math.random()*51); let v=parseInt(bSlider.value);
+    const dir=target>v?1:-1; if(target===v){return;}
+    const iv=setInterval(()=>{ if(v===target){clearInterval(iv);return;} v+=dir; bSlider.value=v; upd(); },28);
+  });
+})();
+
+/* ── slide 8: matrix + mini screen ── */
+(function(){
+  const raw=[1,0,0,2, 0,1,0,3, 0,0,1,0, 0,0,0,1];
+  const grid=document.getElementById('mgrid'), bRow=document.getElementById('m-row'), bCol=document.getElementById('m-col'),
+        boxG=document.getElementById('mBoxG'), label=document.getElementById('mLabel'), verdict=document.getElementById('m-verdict');
+  raw.forEach((v,i)=>{ const c=document.createElement('div'); c.className='cell'; c.innerHTML=`<span class="idx">m[${i}]</span>${v}`; grid.appendChild(c); });
+  function set(mode){
+    bRow.classList.toggle('active',mode==='row'); bCol.classList.toggle('active',mode==='col');
+    const idx=mode==='row'?[0,1,2,3]:[0,4,8,12];
+    [...grid.children].forEach((c,i)=>c.classList.toggle('hl',idx.includes(i)));
+    if(mode==='row'){ boxG.style.transform='translateX(150px)'; label.textContent='x = 14208  (off-screen)'; verdict.textContent='✗ rows — what my code did for an hour'; verdict.className='verdict bad'; }
+    else { boxG.style.transform='translateX(0px)'; label.textContent='x = 960  (dead center)'; verdict.textContent='✓ columns — what the game actually does'; verdict.className='verdict good'; }
+  }
+  bRow.addEventListener('click',()=>set('row')); bCol.addEventListener('click',()=>set('col'));
+  set('col');
+})();
+
+/* ── slide 9: live projection (top-down world → flat screen) ── */
+(function(){
+  const floor=document.getElementById('projFloor'), enemy=document.getElementById('projEnemy'),
+        los=document.getElementById('projLos'), box=document.getElementById('projBox'),
+        coord=document.getElementById('projCoord'), angleEl=document.getElementById('projAngle'),
+        orbit=document.getElementById('orbit');
+  (function buildFloor(){
+    let s='';
+    for(let i=0;i<=6;i++){ const x=20+i*32; s+=`<line x1="${x}" y1="152" x2="${x}" y2="262" stroke="#EEF2F7" stroke-width="0.8"/>`; }
+    for(let j=0;j<=4;j++){ const y=152+j*27.5; s+=`<line x1="20" y1="${y}" x2="212" y2="${y}" stroke="#EEF2F7" stroke-width="0.8"/>`; }
+    floor.innerHTML=s;
+  })();
+  const APX=115, APY=250, R=86, HALF=0.95, SCX=337, SHW=66, BMIN=276, BMAX=400;
+  function render(p){
+    const a=Math.sin(p*Math.PI*2)*1.3;                 // -1.3..1.3 rad off-center
+    const ex=APX+Math.sin(a)*R, ey=APY-Math.cos(a)*R;  // top-down enemy, bounded to the floor
+    enemy.setAttribute('transform',`translate(${ex},${ey})`);
+    los.setAttribute('x2',ex); los.setAttribute('y2',ey);
+    const onscreen=Math.abs(a)<HALF;
+    let bx=SCX+(a/HALF)*SHW; bx=Math.max(BMIN,Math.min(BMAX,bx));
+    box.setAttribute('transform',`translate(${(bx-337).toFixed(1)},0)`);
+    box.setAttribute('opacity',onscreen?'1':'0.25');
+    const deg=Math.round(Math.abs(a)*180/Math.PI);
+    const side=a<-0.03?'left':(a>0.03?'right':'center');
+    angleEl.textContent = deg<2 ? 'enemy: 0° — straight ahead' : `enemy: ${deg}° to your ${side}`;
+    if(onscreen){ const px=Math.round(((bx-BMIN)/(BMAX-BMIN))*1920); coord.textContent=`→ pixel x = ${px}`; coord.setAttribute('fill','#D85416'); }
+    else { coord.textContent='→ off screen — no box drawn'; coord.setAttribute('fill','#94A3B8'); }
+  }
+  let manual=false, t=50, timer=null;
+  orbit.addEventListener('input',()=>{ manual=true; t=parseFloat(orbit.value); clearTimeout(timer); timer=setTimeout(()=>manual=false,3000); });
+  function loop(){ if(!manual){ t=(t+0.18)%100; orbit.value=t; } render(t/100); requestAnimationFrame(loop); }
+  requestAnimationFrame(loop);
+})();
+
+/* ── slide 11: count-up ── */
+let counted=false;
+function runCountUp(){
+  if(counted)return; counted=true;
+  const ease=x=>1-Math.pow(1-x,3);
+  function up(el,target,dur,pre){
+    const start=performance.now();
+    function step(now){ const x=Math.min(1,(now-start)/dur); el.textContent=pre+Math.round(ease(x)*target).toLocaleString(); if(x<1)requestAnimationFrame(step); }
+    requestAnimationFrame(step);
+  }
+  up(document.getElementById('statLines'),1200,1100,'~');
+  up(document.getElementById('statHz'),144,1100,'');
+  up(document.getElementById('statDays'),4,800,'');
 }
-btnRow.addEventListener('click', () => { mMode = 'row'; btnRow.classList.add('active'); btnCol.classList.remove('active'); recompute(); });
-btnCol.addEventListener('click', () => { mMode = 'col'; btnCol.classList.add('active'); btnRow.classList.remove('active'); recompute(); });
-recompute();
+
+/* ── fullscreen button (slide 1) ── */
+(function(){
+  const fsBtn=document.getElementById('fsBtn');
+  if(!fsBtn)return;
+  fsBtn.addEventListener('click',()=>{
+    const el=document.documentElement;
+    const req=el.requestFullscreen||el.webkitRequestFullscreen||el.msRequestFullscreen;
+    if(req){ try{ const r=req.call(el); if(r&&r.catch)r.catch(()=>{}); }catch(e){} }
+  });
+  document.addEventListener('fullscreenchange',()=>{
+    fsBtn.textContent=document.fullscreenElement?'⛶ Fullscreen on':'⛶ Enter fullscreen';
+  });
+})();
 
 go(0);
 </script>
-
 </body>
 </html>
